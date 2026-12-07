@@ -1,0 +1,137 @@
+//! Neon presets, from realistic breaks to cinematic ones. Each one picks an exact sound,
+//! seed included.
+
+use crate::param::Preset;
+
+pub const PRESETS: &[Preset] = &[
+    Preset {
+        name: "Wine Glass",
+        description: "Delicate thin crystal, bright high-Q ring, tight scatter.",
+        values: &[
+            ("size", 0.10), ("thickness", 0.18), ("material", 0.28), ("shard_count", 55.0),
+            ("intensity", 0.58), ("striker_hardness", 0.72), ("pre_crack_stress", 0.0),
+            ("cascade_spread", 0.04), ("time_scale", 1.0), ("pitch_coupling", 0.0),
+            ("gravity", 1.0), ("drop_height", 0.22), ("surface_hardness", 0.88),
+            ("harmonicity", 0.08), ("decay_scale", 1.05), ("shimmer", 0.0), ("brightness", 0.62),
+            ("reverse", 0.0), ("room_size", 0.22), ("reverb_wet", 0.14), ("stereo_width", 0.65),
+            ("max_duration", 1.8), ("temper_uniformity", 0.08), ("seed", 1014.0),
+        ],
+    },
+    Preset {
+        name: "Glass Bottle",
+        description: "Thick glass burst, heavier tumbling chunks on concrete.",
+        values: &[
+            ("size", 0.24), ("thickness", 0.65), ("material", 0.05), ("shard_count", 85.0),
+            ("intensity", 0.78), ("striker_hardness", 0.80), ("pre_crack_stress", 0.0),
+            ("cascade_spread", 0.08), ("time_scale", 1.0), ("pitch_coupling", 0.0),
+            ("gravity", 1.0), ("drop_height", 0.35), ("surface_hardness", 0.92),
+            ("harmonicity", 0.0), ("decay_scale", 0.90), ("shimmer", 0.0), ("brightness", 0.55),
+            ("reverse", 0.0), ("room_size", 0.30), ("reverb_wet", 0.18), ("stereo_width", 0.75),
+            ("max_duration", 2.4), ("temper_uniformity", 0.12), ("seed", 2048.0),
+        ],
+    },
+    Preset {
+        name: "Wall Mirror",
+        description: "Crisp flat-sheet impact thump & sharp reflective scatter.",
+        values: &[
+            ("size", 0.34), ("thickness", 0.42), ("material", 0.02), ("shard_count", 110.0),
+            ("intensity", 0.74), ("striker_hardness", 0.62), ("pre_crack_stress", 0.0),
+            ("cascade_spread", 0.12), ("time_scale", 1.0), ("pitch_coupling", 0.0),
+            ("gravity", 1.0), ("drop_height", 0.18), ("surface_hardness", 0.78),
+            ("harmonicity", 0.0), ("decay_scale", 0.85), ("shimmer", 0.0), ("brightness", 0.50),
+            ("reverse", 0.0), ("room_size", 0.28), ("reverb_wet", 0.16), ("stereo_width", 0.72),
+            ("max_duration", 2.2), ("temper_uniformity", 0.05), ("seed", 3107.0),
+        ],
+    },
+    Preset {
+        name: "Window Pane",
+        description: "Pane flex thump + sustained gravity avalanche from height.",
+        values: &[
+            ("size", 0.44), ("thickness", 0.46), ("material", 0.0), ("shard_count", 165.0),
+            ("intensity", 0.82), ("striker_hardness", 0.55), ("pre_crack_stress", 0.05),
+            ("cascade_spread", 0.52), ("time_scale", 1.0), ("pitch_coupling", 0.0),
+            ("gravity", 1.0), ("drop_height", 0.65), ("surface_hardness", 0.82),
+            ("harmonicity", 0.0), ("decay_scale", 0.95), ("shimmer", 0.0), ("brightness", 0.54),
+            ("reverse", 0.0), ("room_size", 0.38), ("reverb_wet", 0.22), ("stereo_width", 0.82),
+            ("max_duration", 4.2), ("temper_uniformity", 0.06), ("seed", 2026.0),
+        ],
+    },
+    Preset {
+        name: "Tempered Windshield",
+        description: "Hundreds of uniform pebble-like high-frequency crumbles.",
+        values: &[
+            ("size", 0.30), ("thickness", 0.55), ("material", 0.08), ("shard_count", 280.0),
+            ("intensity", 0.85), ("striker_hardness", 0.70), ("pre_crack_stress", 0.12),
+            ("cascade_spread", 0.38), ("time_scale", 1.0), ("pitch_coupling", 0.0),
+            ("gravity", 1.0), ("drop_height", 0.42), ("surface_hardness", 0.70),
+            ("harmonicity", 0.0), ("decay_scale", 0.65), ("shimmer", 0.0), ("brightness", 0.66),
+            ("reverse", 0.0), ("room_size", 0.25), ("reverb_wet", 0.14), ("stereo_width", 0.85),
+            ("max_duration", 3.2), ("temper_uniformity", 0.92), ("seed", 4410.0),
+        ],
+    },
+    Preset {
+        name: "Bullet-Time Slow-Mo",
+        description: "4× procedural slow motion with clear suspended glass shards.",
+        values: &[
+            ("size", 0.48), ("thickness", 0.48), ("material", 0.24), ("shard_count", 150.0),
+            ("intensity", 0.85), ("striker_hardness", 0.92), ("pre_crack_stress", 0.45),
+            ("cascade_spread", 0.35), ("time_scale", 0.25), ("pitch_coupling", 0.18),
+            ("gravity", 0.35), ("drop_height", 0.72), ("surface_hardness", 0.85),
+            ("harmonicity", 0.14), ("decay_scale", 2.1), ("shimmer", 0.18), ("brightness", 0.64),
+            ("reverse", 0.0), ("room_size", 0.65), ("reverb_wet", 0.36), ("stereo_width", 0.95),
+            ("max_duration", 7.5), ("temper_uniformity", 0.10), ("seed", 7077.0),
+        ],
+    },
+    Preset {
+        name: "Skyscraper Avalanche",
+        description: "Colossal sub-bass glass monoliths & cascading canyon curtain.",
+        values: &[
+            ("size", 0.92), ("thickness", 0.85), ("material", 0.06), ("shard_count", 280.0),
+            ("intensity", 1.0), ("striker_hardness", 0.58), ("pre_crack_stress", 0.55),
+            ("cascade_spread", 0.85), ("time_scale", 0.55), ("pitch_coupling", 0.35),
+            ("gravity", 0.85), ("drop_height", 1.0), ("surface_hardness", 0.90),
+            ("harmonicity", 0.05), ("decay_scale", 1.75), ("shimmer", 0.10), ("brightness", 0.50),
+            ("reverse", 0.0), ("room_size", 0.92), ("reverb_wet", 0.45), ("stereo_width", 1.0),
+            ("max_duration", 9.0), ("temper_uniformity", 0.15), ("seed", 8808.0),
+        ],
+    },
+    Preset {
+        name: "Ice Crystal Cathedral",
+        description: "Glacial harmonic morph, long shimmering cathedral decay.",
+        values: &[
+            ("size", 0.66), ("thickness", 0.60), ("material", 0.58), ("shard_count", 160.0),
+            ("intensity", 0.76), ("striker_hardness", 0.48), ("pre_crack_stress", 0.35),
+            ("cascade_spread", 0.48), ("time_scale", 0.42), ("pitch_coupling", 0.22),
+            ("gravity", 0.55), ("drop_height", 0.80), ("surface_hardness", 0.78),
+            ("harmonicity", 0.68), ("decay_scale", 2.9), ("shimmer", 0.52), ("brightness", 0.62),
+            ("reverse", 0.0), ("room_size", 0.96), ("reverb_wet", 0.56), ("stereo_width", 1.0),
+            ("max_duration", 8.5), ("temper_uniformity", 0.18), ("seed", 9123.0),
+        ],
+    },
+    Preset {
+        name: "Zero-G Crystal Nebula",
+        description: "Weightless floating shard collisions & pentatonic shimmer.",
+        values: &[
+            ("size", 0.38), ("thickness", 0.30), ("material", 0.34), ("shard_count", 130.0),
+            ("intensity", 0.65), ("striker_hardness", 0.75), ("pre_crack_stress", 0.20),
+            ("cascade_spread", 0.70), ("time_scale", 0.32), ("pitch_coupling", 0.0),
+            ("gravity", 0.04), ("drop_height", 0.90), ("surface_hardness", 0.80),
+            ("harmonicity", 0.92), ("decay_scale", 3.4), ("shimmer", 0.72), ("brightness", 0.70),
+            ("reverse", 0.0), ("room_size", 0.90), ("reverb_wet", 0.60), ("stereo_width", 1.0),
+            ("max_duration", 8.5), ("temper_uniformity", 0.22), ("seed", 5519.0),
+        ],
+    },
+    Preset {
+        name: "Reverse Reassembly",
+        description: "Shattered glass accelerating backward into a single impact.",
+        values: &[
+            ("size", 0.46), ("thickness", 0.50), ("material", 0.20), ("shard_count", 170.0),
+            ("intensity", 0.88), ("striker_hardness", 0.78), ("pre_crack_stress", 0.0),
+            ("cascade_spread", 0.42), ("time_scale", 0.65), ("pitch_coupling", 0.12),
+            ("gravity", 0.85), ("drop_height", 0.65), ("surface_hardness", 0.88),
+            ("harmonicity", 0.25), ("decay_scale", 1.35), ("shimmer", 0.25), ("brightness", 0.58),
+            ("reverse", 1.0), ("room_size", 0.62), ("reverb_wet", 0.34), ("stereo_width", 0.90),
+            ("max_duration", 5.5), ("temper_uniformity", 0.10), ("seed", 6401.0),
+        ],
+    },
+];

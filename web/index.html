@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>ShatterLab</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <h1 class="brand">
+      <svg class="brand-mark" viewBox="0 0 100 100" aria-hidden="true">
+        <defs>
+          <linearGradient id="brand-gradient" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#38bdf8"/>
+            <stop offset="0.55" stop-color="#818cf8"/>
+            <stop offset="1" stop-color="#e2e8f0"/>
+          </linearGradient>
+        </defs>
+        <polygon points="50,0 98,28 82,100 16,88 2,34" fill="url(#brand-gradient)"/>
+      </svg>
+      <span>Shatter<span class="lab">Lab</span></span>
+    </h1>
+    <fieldset class="segmented engines" id="engines">
+      <legend class="visually-hidden">Engine</legend>
+    </fieldset>
+    <div class="transport">
+      <button type="button" id="play" class="primary" disabled aria-keyshortcuts="Space">Play</button>
+      <button type="button" id="download" disabled>Download WAV</button>
+      <label class="toggle"><input type="checkbox" id="autoplay" checked> Play after changes</label>
+    </div>
+    <div class="randomizer" role="group" aria-label="Randomize">
+      <button type="button" id="variation" disabled>New variation</button>
+      <button type="button" id="randomize-all" disabled>Randomize all</button>
+      <span class="amount">
+        <label for="random-amount">Amount</label>
+        <input type="range" id="random-amount" min="1" max="100" step="1" value="100"
+               aria-label="Randomize amount" aria-describedby="random-amount-help">
+        <output id="random-amount-out" for="random-amount">100%</output>
+      </span>
+      <span id="random-amount-help" class="visually-hidden">
+        How far the randomize buttons move away from the current sound. 100% gives a completely
+        new sound and a new seed; lower amounts make small variations and keep the seed.
+      </span>
+    </div>
+    <p id="status" class="status" role="status">Loading engine…</p>
+  </header>
+
+  <main>
+    <section class="panel display" aria-labelledby="display-title">
+      <div class="panel-head">
+        <h2 id="display-title">Spectrogram</h2>
+        <p class="hint">Click to play from any point</p>
+        <fieldset class="segmented">
+          <legend class="visually-hidden">Frequency scale</legend>
+          <label><input type="radio" name="fscale" value="linear" checked> Linear</label>
+          <label><input type="radio" name="fscale" value="log"> Log</label>
+        </fieldset>
+        <label class="button file-button">
+          Compare with a recording…
+          <input type="file" id="ref-file" accept="audio/*" class="visually-hidden">
+        </label>
+      </div>
+      <div class="view" id="render-view">
+        <canvas id="render-spec" class="spec" role="img" aria-label="Spectrogram of the generated sound"></canvas>
+        <canvas id="render-wave" class="wave" aria-hidden="true"></canvas>
+        <div class="playhead" hidden></div>
+        <div class="hover-line" hidden><span></span></div>
+      </div>
+      <div class="reference" id="reference" hidden>
+        <div class="reference-head">
+          <p>Recording: <strong id="ref-name"></strong></p>
+          <button type="button" id="ref-play">Play recording</button>
+          <button type="button" id="ref-clear">Remove</button>
+        </div>
+        <div class="view" id="ref-view">
+          <canvas id="ref-spec" class="spec" role="img" aria-label="Spectrogram of the comparison recording"></canvas>
+          <div class="playhead" hidden></div>
+          <div class="hover-line" hidden><span></span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="presets-title">
+      <div class="panel-head">
+        <h2 id="presets-title">Presets</h2>
+        <p class="hint" id="engine-about"></p>
+      </div>
+      <div id="presets" class="presets"></div>
+    </section>
+
+    <form id="controls" class="controls" aria-label="Sound parameters"></form>
+  </main>
+</body>
+</html>
