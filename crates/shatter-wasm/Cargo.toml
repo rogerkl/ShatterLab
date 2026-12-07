@@ -1,0 +1,11 @@
+[package]
+name = "shatter-wasm"
+description = "WebAssembly bindings for the ShatterLab engines"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+shatter-core = { path = "../shatter-core" }

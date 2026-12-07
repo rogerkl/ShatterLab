@@ -1,0 +1,83 @@
+# ShatterLab
+
+Synthesised breaking glass, from a wine glass to a cathedral window, with cinematic controls
+such as slow motion, pitch and reverse. Three engines share one page and you can switch between
+them. Nothing is sampled: every sound is generated from parameters by Rust compiled to
+WebAssembly.
+
+**Try it:** <https://rogerkl.github.io/ShatterLab/>
+
+## Run
+
+```sh
+./build.sh                              # Rust → web/shatter.wasm
+python3 -m http.server 8080 -d web      # any static server works
+```
+
+Open <http://localhost:8080>. The page must be served over HTTP; opening `index.html` as a file
+won't work.
+
+Requirements: Rust with the `wasm32-unknown-unknown` target (`build.sh` adds it if it's
+missing). No `wasm-pack`, `wasm-bindgen` or npm packages are needed. `cargo test` runs the
+engines' tests natively.
+
+## Publishing
+
+Publishing a release on GitHub builds the page and puts it on GitHub Pages
+(`.github/workflows/pages.yml`). The workflow runs the tests first, so a release that breaks
+an engine isn't published. It can also be run by hand from the Actions tab.
+
+One-time setup in the repository settings:
+
+1. **Pages** → Build and deployment → Source: **GitHub Actions**.
+2. **Environments** → `github-pages` → Deployment branches and tags: add a tag rule `v*`.
+   Releases run from their tag, and by default only the default branch may deploy.
+
+Then publish a release with a tag such as `v0.1.0`.
+
+## The engines
+
+| Engine | Written by | How it makes the sound |
+|---|---|---|
+| **Opus** | Claude Opus 5.5 | Physically informed modal synthesis. The glass breaks into shards with power-law sizes, and each shard is a bank of plate resonances (pitch ∝ thickness / size²). Every collision, landing and bounce strikes those resonances again. Time, pitch and ring length are independent. |
+| **Neon** | Gemini 4 Neon | Five layers: pre-crack creaks with the striker's impact and the intact pane ringing, a dense burst of crack snaps, modal shards with bounce and avalanche physics, a sparkle of glass dust, then early reflections, a shimmering FDN reverb and a limiter. |
+| **Fable** | Claude Fable 5.2 | An event score: an impact thump, the pane ringing, cracking, then every shard falling and bouncing with its own plate overtones. Ringing parts are rendered as damped sinusoids and contacts as filtered noise bursts. |
+
+Each engine was moved here from its own project without changes to its sound. The same
+settings and seed give the same samples as the original, bit for bit; this was checked for
+every preset and for random settings.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `crates/shatter-core/src/lib.rs` | The engine list (`ENGINES`) and the shared render result. |
+| `crates/shatter-core/src/param.rs` | Parameter and preset descriptions shared by all engines. The page builds every control, preset button and randomize range from these. |
+| `crates/shatter-core/src/analysis.rs` | Spectrograms, for renders and for recordings to compare with. |
+| `crates/shatter-core/src/{opus,neon,fable}/` | The engines, one module each, with their own parameters, presets, random generator, filters and reverb. |
+| `crates/shatter-wasm` | C-ABI WebAssembly exports: metadata, render and spectrogram. |
+| `web/` | The page: `app.js` (UI), `engine-worker.js` (runs the WASM off the main thread), `style.css`. |
+
+Some code from the original projects isn't needed here. The page does WAV export and the shared
+Rust spectrogram for all engines, so Neon's WAV encoder, spectrogram and verify tool, its
+TypeScript UI, and Fable's command-line tool and single-file build were left out. Neon's presets
+moved from TypeScript into Rust, next to its parameters.
+
+To add a parameter, add a `ParamSpec` to the engine's `PARAMS` table and read it in the engine.
+The page picks it up without any changes. A parameter can be a slider (linear, log or a count),
+a switch, a set of named options, or the seed.
+
+## Using the page
+
+- **Engine** (top bar) switches the presets and parameters. Each engine keeps its own settings
+  while you try the others.
+- **Presets** set every parameter. Neon's presets also set their seed, so each one is a single
+  exact sound. The other engines' presets keep the current seed.
+- **Randomize all** and each group's **Randomize** draw from ranges chosen to give usable
+  sounds; effects that are off by default often stay off. **Amount** sets how far they move
+  from the current sound: 100% gives a completely new sound and seed, while a few percent gives
+  small variations and keeps the seed. Switches and options only change when the amount is above
+  50%. Neon's duration cap follows its speed, so slow-motion sounds aren't cut short.
+- **Click the spectrogram or waveform** to play from that point. **Space** plays and stops.
+- **Compare with a recording…** shows a recording's spectrogram on the same time axis.
+- The URL holds the engine and every changed value, so a sound can be bookmarked or shared.

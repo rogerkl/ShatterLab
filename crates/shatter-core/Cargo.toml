@@ -1,0 +1,7 @@
+[package]
+name = "shatter-core"
+description = "Synthesised breaking glass: three engines (Opus, Neon, Fable)"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
