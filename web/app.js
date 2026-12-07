@@ -30,16 +30,26 @@ const els = {
   refClear: $('ref-clear'),
   refView: $('ref-view'),
   refSpec: $('ref-spec'),
+  lockOpen: $('lock-open'),
+  lockCount: $('lock-count'),
+  locks: $('locks'),
+  locksTitle: $('locks-title'),
+  lockGroups: $('lock-groups'),
+  lockSummary: $('lock-summary'),
+  lockAll: $('lock-all'),
+  unlockAll: $('unlock-all'),
 };
 
 const state = {
   engines: [], // Every engine's metadata: { id, name, author, description, params, presets }.
   engine: 0, // Index of the current engine.
-  saved: [], // Per engine: { values, preset }, so switching back restores its sound.
+  saved: [], // Per engine: { values, preset, locked }, so switching back restores its sound.
   specs: [], // The current engine's parameters, in engine order.
   presets: [],
   values: [], // Current values, in engine order.
-  ui: new Map(), // id → { spec, index, input, output } or, for options, { spec, index, radios }
+  ui: new Map(), // id → { spec, index, mark, input, output } or, for options, { spec, index, mark, radios }
+  groupButtons: new Map(), // group → its Randomize button
+  locked: new Set(), // Ids of the current engine's parameters that randomize leaves alone.
   preset: null, // Name of the active preset; null once anything is edited.
   logFreq: false,
   render: null, // { key, left, right, sampleRate, stats, renderMs, image, buffer }
@@ -82,15 +92,20 @@ worker.addEventListener('error', (event) => {
 
 function onReady(meta) {
   state.engines = meta.engines;
-  state.saved = meta.engines.map((e) => ({ values: e.params.map((p) => p.default), preset: null }));
+  const locks = loadLocks();
+  state.saved = meta.engines.map((e) => ({
+    values: e.params.map((p) => p.default),
+    preset: null,
+    locked: new Set(e.params.filter((p) => locks[e.id]?.includes(p.id)).map((p) => p.id)),
+  }));
   buildEngineSwitch();
+  els.play.disabled = false;
+  els.variation.disabled = false;
+  els.lockOpen.disabled = false;
   const hash = new URLSearchParams(location.hash.slice(1));
   const fromHash = state.engines.findIndex((e) => e.id === hash.get('engine'));
   selectEngine(Math.max(0, fromHash));
   applyHash(hash);
-  els.play.disabled = false;
-  els.variation.disabled = false;
-  els.randomizeAll.disabled = false;
   requestRender();
 }
 
@@ -112,7 +127,9 @@ function selectEngine(index) {
   state.presets = engine.presets;
   state.values = state.saved[index].values;
   state.preset = state.saved[index].preset;
+  state.locked = state.saved[index].locked;
   state.ui.clear();
+  state.groupButtons.clear();
   els.controls.replaceChildren();
   els.presets.replaceChildren();
   els.engines.querySelectorAll('input')[index].checked = true;
@@ -120,6 +137,7 @@ function selectEngine(index) {
   buildControls();
   buildPresets();
   syncPresetButtons();
+  syncLocks();
 }
 
 function switchEngine(index) {
@@ -140,6 +158,7 @@ function buildControls() {
         const button = el('button', { type: 'button', class: 'group-random', 'aria-label': `Randomize ${spec.group}` }, 'Randomize');
         button.addEventListener('click', () => randomize((s) => s.group === spec.group && s.kind !== 'seed'));
         fieldset.append(button);
+        state.groupButtons.set(spec.group, button);
       }
       groups.set(spec.group, fieldset);
       els.controls.append(fieldset);
@@ -154,8 +173,9 @@ function sliderControl(spec, index) {
   const id = `p-${spec.id}`;
   const input = el('input', { type: 'range', id, min: 0, max: SLIDER_STEPS, step: 1, 'aria-describedby': `h-${spec.id}` });
   const output = el('output', { for: id });
-  const label = el('label', { for: id, title: 'Double-click to reset' }, spec.label);
-  state.ui.set(spec.id, { spec, index, input, output });
+  const mark = lockMark();
+  const label = el('label', { for: id, title: 'Double-click to reset' }, spec.label, mark);
+  state.ui.set(spec.id, { spec, index, mark, input, output });
 
   input.addEventListener('input', () => {
     setValue(index, fromSlider(spec, input.valueAsNumber), { fromSlider: true });
@@ -176,13 +196,14 @@ function sliderControl(spec, index) {
 function toggleControl(spec, index) {
   const id = `p-${spec.id}`;
   const input = el('input', { type: 'checkbox', role: 'switch', id, 'aria-describedby': `h-${spec.id}` });
-  state.ui.set(spec.id, { spec, index, input });
+  const mark = lockMark();
+  state.ui.set(spec.id, { spec, index, mark, input });
   input.addEventListener('change', () => {
     setValue(index, input.checked ? 1 : 0);
     edited();
     requestRender({ play: els.autoplay.checked });
   });
-  return el('div', { class: 'param' }, el('label', { for: id }, spec.label), input, help(spec));
+  return el('div', { class: 'param' }, el('label', { for: id }, spec.label, mark), input, help(spec));
 }
 
 function choiceControl(spec, index) {
@@ -197,11 +218,12 @@ function choiceControl(spec, index) {
     });
     return radio;
   });
-  state.ui.set(spec.id, { spec, index, radios });
+  const mark = lockMark();
+  state.ui.set(spec.id, { spec, index, mark, radios });
   return el(
     'div',
     { class: 'param' },
-    el('span', { class: 'label', id: labelId }, spec.label),
+    el('span', { class: 'label', id: labelId }, spec.label, mark),
     el(
       'div',
       { class: 'segmented choice', role: 'radiogroup', 'aria-labelledby': labelId, 'aria-describedby': `h-${spec.id}` },
@@ -217,7 +239,8 @@ function seedControl(spec, index) {
     type: 'number', id, min: spec.min, max: spec.max, step: 1, inputmode: 'numeric', 'aria-describedby': `h-${spec.id}`,
   });
   const randomize = el('button', { type: 'button' }, 'Randomize');
-  state.ui.set(spec.id, { spec, index, input });
+  const mark = lockMark();
+  state.ui.set(spec.id, { spec, index, mark, input });
 
   input.addEventListener('change', () => {
     if (Number.isFinite(input.valueAsNumber)) setValue(index, input.valueAsNumber);
@@ -229,7 +252,7 @@ function seedControl(spec, index) {
   return el(
     'div',
     { class: 'param' },
-    el('label', { for: id }, spec.label),
+    el('label', { for: id }, spec.label, mark),
     el('div', { class: 'seed-row' }, input, randomize),
     help(spec),
   );
@@ -237,6 +260,15 @@ function seedControl(spec, index) {
 
 function help(spec) {
   return el('p', { class: 'help', id: `h-${spec.id}` }, spec.help);
+}
+
+const LOCK_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="7" width="10" height="7.5" rx="1.5" fill="currentColor"/></svg>';
+
+/** The lock shown after a locked parameter's name; it is part of the control's name too. */
+function lockMark() {
+  const mark = el('span', { class: 'lock-mark', hidden: true, title: 'Locked: randomize leaves this as it is' });
+  mark.innerHTML = `${LOCK_ICON}<span class="visually-hidden">(locked)</span>`;
+  return mark;
 }
 
 function buildPresets() {
@@ -287,13 +319,17 @@ function edited() {
  *
  * A parameter tied to another (Neon's duration cap follows its speed) is randomized along
  * with it, after it.
+ *
+ * Locked parameters are left as they are.
  */
 function randomize(filter) {
   const amount = els.randomAmount.valueAsNumber / 100;
-  const chosen = new Set(state.specs.filter(filter).map((s) => s.id));
+  const free = (spec) => !state.locked.has(spec.id);
+  const chosen = new Set(state.specs.filter((s) => free(s) && filter(s)).map((s) => s.id));
   for (const spec of state.specs) {
-    if (chosen.has(spec.random.per)) chosen.add(spec.id);
+    if (free(spec) && chosen.has(spec.random.per)) chosen.add(spec.id);
   }
+  if (!chosen.size) return;
   state.specs.forEach((spec, index) => {
     if (!chosen.has(spec.id)) return;
     if (spec.kind === 'seed') {
@@ -353,6 +389,81 @@ function newVariation() {
   while (seed === state.values[index]);
   setValue(index, seed);
   requestRender({ play: els.autoplay.checked });
+}
+
+// --- Locks ---------------------------------------------------------------------------------
+
+/** Lists the current engine's parameters by group, each with a checkbox to lock it. */
+function openLocks() {
+  const groups = new Map();
+  els.lockGroups.replaceChildren();
+  for (const spec of state.specs) {
+    let fieldset = groups.get(spec.group);
+    if (!fieldset) {
+      fieldset = el('fieldset', {}, el('legend', {}, spec.group));
+      groups.set(spec.group, fieldset);
+      els.lockGroups.append(fieldset);
+    }
+    const box = el('input', { type: 'checkbox', value: spec.id });
+    box.addEventListener('change', () => setLocked([spec.id], box.checked));
+    fieldset.append(el('label', {}, box, spec.label));
+  }
+  els.lockGroups.querySelector('input').autofocus = true;
+  els.locksTitle.textContent = `Lock ${state.engines[state.engine].name} parameters`;
+  syncLocks();
+  els.locks.showModal();
+}
+
+function setLocked(ids, locked) {
+  for (const id of ids) {
+    if (locked) state.locked.add(id);
+    else state.locked.delete(id);
+  }
+  saveLocks();
+  syncLocks();
+}
+
+/**
+ * Shows which parameters are locked: on the controls, in the dialog and as a count on its
+ * button. A randomize button with nothing left to change is disabled.
+ */
+function syncLocks() {
+  const free = (spec) => !state.locked.has(spec.id);
+  for (const { spec, mark } of state.ui.values()) mark.hidden = free(spec);
+  for (const [group, button] of state.groupButtons) {
+    button.disabled = !state.specs.some((s) => s.group === group && s.kind !== 'seed' && free(s));
+  }
+  els.randomizeAll.disabled = !state.specs.some(free);
+
+  const count = state.locked.size;
+  els.lockCount.hidden = count === 0;
+  els.lockCount.replaceChildren(String(count), el('span', { class: 'visually-hidden' }, ' locked'));
+  for (const box of els.lockGroups.querySelectorAll('input')) box.checked = state.locked.has(box.value);
+  els.lockSummary.value = `${count} of ${state.specs.length} locked`;
+  els.lockAll.disabled = count === state.specs.length;
+  els.unlockAll.disabled = count === 0;
+}
+
+const LOCKS_KEY = 'shatterlab.locks';
+
+/** Locked parameter ids by engine id, remembered between visits like the amount. */
+function loadLocks() {
+  try {
+    const locks = JSON.parse(localStorage.getItem(LOCKS_KEY));
+    if (locks && typeof locks === 'object') return locks;
+  } catch {
+    // Unavailable or unreadable: nothing is locked.
+  }
+  return {};
+}
+
+function saveLocks() {
+  const locks = Object.fromEntries(state.engines.map((e, i) => [e.id, [...state.saved[i].locked]]));
+  try {
+    localStorage.setItem(LOCKS_KEY, JSON.stringify(locks));
+  } catch {
+    // Storage can be unavailable (private browsing); the locks just aren't remembered.
+  }
 }
 
 // --- Values --------------------------------------------------------------------------------
@@ -856,6 +967,24 @@ try {
 els.randomAmount.value = String(savedAmount >= 1 && savedAmount <= 100 ? savedAmount : 100);
 syncRandomAmount();
 els.randomAmount.addEventListener('input', syncRandomAmount);
+els.lockOpen.addEventListener('click', openLocks);
+els.lockAll.addEventListener('click', () => setLocked(state.specs.map((s) => s.id), true));
+els.unlockAll.addEventListener('click', () => setLocked(state.specs.map((s) => s.id), false));
+// Safari doesn't support closedby="any" yet: close the dialog on a click outside it there too.
+// The press and the release must both be outside, so a drag that ends there doesn't close it.
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (event) => {
+    const r = els.locks.getBoundingClientRect();
+    return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom;
+  };
+  let pressedOutside = false;
+  els.locks.addEventListener('pointerdown', (event) => {
+    pressedOutside = outside(event);
+  });
+  els.locks.addEventListener('pointerup', (event) => {
+    if (pressedOutside && outside(event)) els.locks.close();
+  });
+}
 els.download.addEventListener('click', downloadWav);
 els.refPlay.addEventListener('click', () => {
   if (state.playback?.which === 'reference') stopSound();
@@ -889,7 +1018,7 @@ document.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
   const t = event.target;
   const free = t === document.body || (t instanceof HTMLInputElement && t.type === 'range');
-  if (!free || els.play.disabled) return;
+  if (!free || els.play.disabled || els.locks.open) return;
   event.preventDefault();
   togglePlay();
 });

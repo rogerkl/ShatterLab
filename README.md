@@ -78,6 +78,10 @@ a switch, a set of named options, or the seed.
   from the current sound: 100% gives a completely new sound and seed, while a few percent gives
   small variations and keeps the seed. Switches and options only change when the amount is above
   50%. Neon's duration cap follows its speed, so slow-motion sounds aren't cut short.
+- **Lock…** opens a list of the engine's parameters, where you can lock any of them so that
+  randomizing leaves them as they are. A lock icon marks them on the page. You can still
+  change a locked parameter by hand or with a preset. Each engine has its own locks, and the
+  browser remembers them, like the amount.
 - **Click the spectrogram or waveform** to play from that point. **Space** plays and stops.
 - **Compare with a recording…** shows a recording's spectrogram on the same time axis.
 - The URL holds the engine and every changed value, so a sound can be bookmarked or shared.

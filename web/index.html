@@ -45,6 +45,11 @@
         How far the randomize buttons move away from the current sound. 100% gives a completely
         new sound and a new seed; lower amounts make small variations and keep the seed.
       </span>
+      <button type="button" id="lock-open" disabled aria-haspopup="dialog">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 7V5a3 3 0 0 1 6 0v2" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="3" y="7" width="10" height="7.5" rx="1.5" fill="currentColor"/></svg>
+        Lock…
+        <span id="lock-count" class="badge" hidden></span>
+      </button>
     </div>
     <p id="status" class="status" role="status">Loading engine…</p>
   </header>
@@ -94,5 +99,26 @@
 
     <form id="controls" class="controls" aria-label="Sound parameters"></form>
   </main>
+
+  <dialog id="locks" class="locks" closedby="any" aria-labelledby="locks-title" aria-describedby="locks-about">
+    <form method="dialog">
+      <header>
+        <h1 id="locks-title">Lock parameters</h1>
+        <p id="locks-about">
+          Randomize leaves locked parameters as they are. You can still change them yourself or
+          with a preset.
+        </p>
+      </header>
+      <div class="lock-body">
+        <div id="lock-groups" class="lock-groups"></div>
+      </div>
+      <footer>
+        <button type="button" id="lock-all">Lock all</button>
+        <button type="button" id="unlock-all">Unlock all</button>
+        <output id="lock-summary"></output>
+        <button value="done" class="primary">Done</button>
+      </footer>
+    </form>
+  </dialog>
 </body>
 </html>
