@@ -38,6 +38,21 @@ const els = {
   lockSummary: $('lock-summary'),
   lockAll: $('lock-all'),
   unlockAll: $('unlock-all'),
+  presetSaveOpen: $('preset-save-open'),
+  presetsOpen: $('presets-open'),
+  presetCount: $('preset-count'),
+  myPresets: $('my-presets'),
+  myPresetsTitle: $('my-presets-title'),
+  presetSave: $('preset-save'),
+  presetName: $('preset-name'),
+  presetSaveButton: $('preset-save-button'),
+  presetFilter: $('preset-filter'),
+  presetList: $('preset-list'),
+  presetEmpty: $('preset-empty'),
+  presetExport: $('preset-export'),
+  presetImport: $('preset-import'),
+  presetStatus: $('preset-status'),
+  presetUndo: $('preset-undo'),
 };
 
 const state = {
@@ -46,11 +61,12 @@ const state = {
   saved: [], // Per engine: { values, preset, locked }, so switching back restores its sound.
   specs: [], // The current engine's parameters, in engine order.
   presets: [],
+  custom: [], // The user's presets, for every engine: { engine, name, saved, values: { id → value } }
   values: [], // Current values, in engine order.
   ui: new Map(), // id → { spec, index, mark, input, output } or, for options, { spec, index, mark, radios }
   groupButtons: new Map(), // group → its Randomize button
   locked: new Set(), // Ids of the current engine's parameters that randomize leaves alone.
-  preset: null, // Name of the active preset; null once anything is edited.
+  preset: null, // The active preset, { name, custom }; null once anything is edited.
   logFreq: false,
   render: null, // { key, left, right, sampleRate, stats, renderMs, image, buffer }
   reference: null, // { id, name, buffer, duration, image }
@@ -98,10 +114,13 @@ function onReady(meta) {
     preset: null,
     locked: new Set(e.params.filter((p) => locks[e.id]?.includes(p.id)).map((p) => p.id)),
   }));
+  state.custom = loadPresets();
   buildEngineSwitch();
   els.play.disabled = false;
   els.variation.disabled = false;
   els.lockOpen.disabled = false;
+  els.presetSaveOpen.disabled = false;
+  els.presetsOpen.disabled = false;
   const hash = new URLSearchParams(location.hash.slice(1));
   const fromHash = state.engines.findIndex((e) => e.id === hash.get('engine'));
   selectEngine(Math.max(0, fromHash));
@@ -137,6 +156,7 @@ function selectEngine(index) {
   buildControls();
   buildPresets();
   syncPresetButtons();
+  syncPresetCount();
   syncLocks();
 }
 
@@ -287,14 +307,30 @@ function applyPreset(preset) {
     if (spec.kind !== 'seed') setValue(index, value ?? spec.default);
     else if (value !== undefined) setValue(index, value);
   });
-  state.preset = preset.name;
+  state.preset = { name: preset.name, custom: false };
   syncPresetButtons();
   requestRender({ play: els.autoplay.checked });
 }
 
+/** Marks the active preset. One of the user's own shows as an extra button after the others. */
 function syncPresetButtons() {
+  const active = state.preset;
+  els.presets.querySelector('.custom')?.remove();
   for (const button of els.presets.children) {
-    button.setAttribute('aria-pressed', String(button.textContent === state.preset));
+    button.setAttribute('aria-pressed', String(active?.custom === false && button.textContent === active.name));
+  }
+  if (active?.custom) {
+    const chip = el('button', { type: 'button', class: 'custom', 'aria-pressed': 'true', title: 'One of your presets' });
+    chip.innerHTML = STAR_ICON;
+    chip.append(el('span', { class: 'visually-hidden' }, 'Your preset: '), active.name);
+    chip.addEventListener('click', () => {
+      const preset = findPreset(engineId(), active.name);
+      if (preset) loadPreset(preset);
+    });
+    els.presets.append(chip);
+  }
+  for (const button of els.presetList.querySelectorAll('.preset-load')) {
+    button.setAttribute('aria-pressed', String(Boolean(active?.custom) && button.dataset.name === active.name));
   }
 }
 
@@ -463,6 +499,272 @@ function saveLocks() {
     localStorage.setItem(LOCKS_KEY, JSON.stringify(locks));
   } catch {
     // Storage can be unavailable (private browsing); the locks just aren't remembered.
+  }
+}
+
+// --- Your presets --------------------------------------------------------------------------
+
+const PRESETS_KEY = 'shatterlab.presets';
+const PRESET_FILE = { app: 'ShatterLab', kind: 'presets', version: 1 };
+const MAX_NAME = 60;
+const FILTER_FROM = 9; // Presets for one engine before the list gets a search field.
+const STAR_ICON = '<svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.2l2.1 4.3 4.7.7-3.4 3.3.8 4.7L8 12l-4.2 2.2.8-4.7-3.4-3.3 4.7-.7z" fill="currentColor"/></svg>';
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
+let undoDelete = null; // { preset, index, active }: the preset just deleted, until anything else happens.
+
+const engineId = () => state.engines[state.engine].id;
+const cleanName = (name) => name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+const plural = (n, word) => `${number.format(n)} ${word}${n === 1 ? '' : 's'}`;
+
+/** Names match regardless of case and accents, so "Window" and "window" aren't both kept. */
+function findPreset(engine, name) {
+  return state.custom.find((p) => p.engine === engine && collator.compare(p.name, name) === 0);
+}
+
+/** The current engine's presets, by name. */
+function enginePresets() {
+  return state.custom.filter((p) => p.engine === engineId()).sort((a, b) => collator.compare(a.name, b.name));
+}
+
+/**
+ * Opens the list of the user's presets for the current engine: to save the current sound
+ * (`save`, which puts the cursor in the name field) or to load one.
+ */
+function openPresets({ save = false } = {}) {
+  const engine = state.engines[state.engine];
+  els.myPresetsTitle.textContent = `My ${engine.name} presets`;
+  els.presetName.value = '';
+  els.presetFilter.value = '';
+  syncSaveButton();
+  setPresetStatus('');
+  renderPresetList();
+  els.myPresets.showModal();
+  const list = els.presetList;
+  const target = save ? null : list.querySelector('[aria-pressed="true"]') ?? list.querySelector('button');
+  (target ?? els.presetName).focus();
+}
+
+function renderPresetList() {
+  const all = enginePresets();
+  if (all.length < FILTER_FROM) els.presetFilter.value = '';
+  els.presetFilter.hidden = all.length < FILTER_FROM;
+  const query = els.presetFilter.value.trim().toLocaleLowerCase();
+  const shown = query ? all.filter((p) => p.name.toLocaleLowerCase().includes(query)) : all;
+  els.presetList.replaceChildren(...shown.map(presetItem));
+  els.presetEmpty.hidden = shown.length > 0;
+  els.presetEmpty.textContent = all.length ? 'No presets match.' : 'No presets yet: save the current sound to make one.';
+  els.presetExport.disabled = state.custom.length === 0;
+  syncPresetButtons();
+  syncPresetCount();
+}
+
+function presetItem(preset) {
+  const load = el(
+    'button',
+    { type: 'button', class: 'preset-load', 'data-name': preset.name, title: preset.name },
+    el('span', { class: 'name' }, preset.name),
+    el('span', { class: 'date' }, `Saved ${dateFormat.format(new Date(preset.saved))}`),
+  );
+  load.addEventListener('click', () => loadPreset(preset));
+  const remove = el('button', { type: 'button', class: 'preset-delete', 'aria-label': `Delete ${preset.name}`, title: 'Delete' }, '×');
+  remove.addEventListener('click', () => deletePreset(preset));
+  return el('li', {}, load, remove);
+}
+
+/** Sets every parameter, the seed too, so the preset is exactly the sound that was saved. */
+function loadPreset(preset) {
+  state.specs.forEach((spec, index) => setValue(index, preset.values[spec.id] ?? spec.default));
+  state.preset = { name: preset.name, custom: true };
+  syncPresetButtons();
+  if (els.myPresets.open) setPresetStatus(`Loaded “${preset.name}”.`);
+  requestRender({ play: els.autoplay.checked });
+}
+
+function savePreset() {
+  const name = cleanName(els.presetName.value);
+  if (!name) return;
+  const preset = {
+    engine: engineId(),
+    name,
+    saved: new Date().toISOString(),
+    values: Object.fromEntries(state.specs.map((spec, i) => [spec.id, state.values[i]])),
+  };
+  const existing = findPreset(preset.engine, name);
+  if (existing) Object.assign(existing, preset);
+  else state.custom.push(preset);
+  state.preset = { name, custom: true };
+  els.presetName.value = '';
+  syncSaveButton();
+  renderPresetList();
+  if (storePresets()) setPresetStatus(`${existing ? 'Replaced' : 'Saved'} “${name}”.`);
+}
+
+/** Saving under a name that is taken replaces that preset; the button says so. */
+function syncSaveButton() {
+  const name = cleanName(els.presetName.value);
+  els.presetName.setCustomValidity(name ? '' : 'Give the preset a name.');
+  els.presetSaveButton.textContent = name && findPreset(engineId(), name) ? 'Replace' : 'Save';
+}
+
+function deletePreset(preset) {
+  const index = state.custom.indexOf(preset);
+  const active = Boolean(state.preset?.custom) && state.preset.name === preset.name;
+  state.custom.splice(index, 1);
+  if (active) state.preset = null;
+  renderPresetList();
+  if (!storePresets()) return;
+  setPresetStatus(`Deleted “${preset.name}”.`);
+  undoDelete = { preset, index, active };
+  els.presetUndo.hidden = false;
+  els.presetUndo.focus();
+}
+
+function undoDeletePreset() {
+  if (!undoDelete) return;
+  const { preset, index, active } = undoDelete;
+  state.custom.splice(index, 0, preset);
+  if (active) state.preset = { name: preset.name, custom: true };
+  renderPresetList();
+  if (storePresets()) setPresetStatus(`Restored “${preset.name}”.`);
+  els.presetList.querySelector(`[data-name="${CSS.escape(preset.name)}"]`)?.focus();
+}
+
+/** Shows what just happened. Anything after a delete ends the chance to undo it. */
+function setPresetStatus(text, { error = false } = {}) {
+  undoDelete = null;
+  els.presetUndo.hidden = true;
+  els.presetStatus.textContent = text;
+  els.presetStatus.classList.toggle('error', error);
+}
+
+/** The number of presets the current engine has, on the button that lists them. */
+function syncPresetCount() {
+  const count = state.custom.filter((p) => p.engine === engineId()).length;
+  els.presetCount.hidden = count === 0;
+  els.presetCount.replaceChildren(String(count), el('span', { class: 'visually-hidden' }, ' saved'));
+}
+
+/** Every engine's presets, as stored and exported. */
+function presetFile() {
+  const order = (p) => state.engines.findIndex((e) => e.id === p.engine);
+  const presets = state.custom.toSorted((a, b) => order(a) - order(b) || collator.compare(a.name, b.name));
+  return { ...PRESET_FILE, presets };
+}
+
+/**
+ * The valid presets in a stored or imported file. Presets for an engine this page doesn't
+ * have, or without any values it knows, are counted as skipped. Values are clamped when a
+ * preset is loaded, and parameters it doesn't mention take their defaults.
+ */
+function readPresets(data) {
+  if (!Array.isArray(data?.presets)) return null;
+  const presets = [];
+  let skipped = 0;
+  for (const p of data.presets) {
+    const engine = state.engines.find((e) => e.id === p?.engine);
+    const name = typeof p?.name === 'string' ? cleanName(p.name) : '';
+    const values = {};
+    for (const spec of engine?.params ?? []) {
+      const v = p.values?.[spec.id];
+      if (typeof v === 'number' && Number.isFinite(v)) values[spec.id] = v;
+    }
+    if (!engine || !name || Object.keys(values).length === 0) {
+      skipped++;
+      continue;
+    }
+    const saved = typeof p.saved === 'string' && Number.isFinite(Date.parse(p.saved)) ? p.saved : new Date().toISOString();
+    presets.push({ engine: engine.id, name, saved, values });
+  }
+  return { presets, skipped };
+}
+
+function loadPresets() {
+  try {
+    return readPresets(JSON.parse(localStorage.getItem(PRESETS_KEY)))?.presets ?? [];
+  } catch {
+    return []; // Unavailable or unreadable: no presets.
+  }
+}
+
+/** Writes the presets to browser storage; says so in the dialog if that isn't possible. */
+function storePresets() {
+  try {
+    localStorage.setItem(PRESETS_KEY, JSON.stringify(presetFile()));
+    return true;
+  } catch {
+    setPresetStatus('This browser can’t store presets right now (storage is full or turned off). Export them to keep them.', { error: true });
+    return false;
+  }
+}
+
+function exportPresets() {
+  const file = presetFile();
+  const blob = new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: 'application/json' });
+  saveFile(blob, `shatterlab-presets-${new Date().toISOString().slice(0, 10)}.json`);
+  setPresetStatus(`Exported ${plural(file.presets.length, 'preset')}.`);
+}
+
+/**
+ * Adds the presets from an exported file. Nothing is overwritten: a preset that is already
+ * here is skipped, and one whose name is taken by a different sound gets a number added.
+ */
+async function importPresets(file) {
+  let result = null;
+  try {
+    result = readPresets(JSON.parse(await file.text()));
+  } catch {
+    // Not JSON: reported below.
+  }
+  if (!result) {
+    setPresetStatus(`${file.name} isn’t a ShatterLab presets file.`, { error: true });
+    return;
+  }
+  const added = new Map(); // engine id → count
+  let same = 0;
+  let renamed = 0;
+  for (const preset of result.presets) {
+    const existing = findPreset(preset.engine, preset.name);
+    if (existing && sameValues(existing, preset)) {
+      same++;
+      continue;
+    }
+    if (existing) {
+      preset.name = freeName(preset.engine, preset.name);
+      renamed++;
+    }
+    state.custom.push(preset);
+    added.set(preset.engine, (added.get(preset.engine) ?? 0) + 1);
+  }
+  renderPresetList();
+  if (!storePresets()) return;
+
+  const total = [...added.values()].reduce((a, b) => a + b, 0);
+  const parts = [];
+  if (total) {
+    const byEngine = state.engines.filter((e) => added.has(e.id)).map((e) => `${added.get(e.id)} ${e.name}`);
+    parts.push(`Imported ${plural(total, 'preset')}${byEngine.length > 1 || !added.has(engineId()) ? ` (${byEngine.join(', ')})` : ''}.`);
+  } else {
+    parts.push('Nothing new to import.');
+  }
+  if (renamed) parts.push(`${plural(renamed, 'name')} had a number added, as the name was taken.`);
+  if (same) parts.push(`${plural(same, 'preset')} ${same === 1 ? 'was' : 'were'} already here.`);
+  if (result.skipped) parts.push(`${plural(result.skipped, 'preset')} skipped: unknown engine or no values.`);
+  setPresetStatus(parts.join(' '));
+}
+
+function sameValues(a, b) {
+  const engine = state.engines.find((e) => e.id === a.engine);
+  return engine.params.every((spec) => (a.values[spec.id] ?? spec.default) === (b.values[spec.id] ?? spec.default));
+}
+
+/** "Name (2)", "Name (3)", …: the first that isn't taken. */
+function freeName(engine, name) {
+  for (let n = 2; ; n++) {
+    const suffix = ` (${n})`;
+    const candidate = name.slice(0, MAX_NAME - suffix.length).trimEnd() + suffix;
+    if (!findPreset(engine, candidate)) return candidate;
   }
 }
 
@@ -912,7 +1214,10 @@ function downloadWav() {
   if (!r) return;
   const blob = encodeWav(r.left, r.right, r.sampleRate);
   const seed = state.values[state.specs.findIndex((s) => s.kind === 'seed')];
-  const name = `shatter-${state.engines[state.engine].id}-${slug(state.preset ?? 'custom')}-${seed}.wav`;
+  saveFile(blob, `shatter-${engineId()}-${slug(state.preset?.name ?? 'custom')}-${seed}.wav`);
+}
+
+function saveFile(blob, name) {
   const link = el('a', { href: URL.createObjectURL(blob), download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
@@ -970,20 +1275,38 @@ els.randomAmount.addEventListener('input', syncRandomAmount);
 els.lockOpen.addEventListener('click', openLocks);
 els.lockAll.addEventListener('click', () => setLocked(state.specs.map((s) => s.id), true));
 els.unlockAll.addEventListener('click', () => setLocked(state.specs.map((s) => s.id), false));
-// Safari doesn't support closedby="any" yet: close the dialog on a click outside it there too.
+els.presetSaveOpen.addEventListener('click', () => openPresets({ save: true }));
+els.presetsOpen.addEventListener('click', () => openPresets());
+els.presetSave.addEventListener('submit', (event) => {
+  event.preventDefault();
+  savePreset();
+});
+els.presetName.addEventListener('input', syncSaveButton);
+els.presetFilter.addEventListener('input', renderPresetList);
+els.presetUndo.addEventListener('click', undoDeletePreset);
+els.presetExport.addEventListener('click', exportPresets);
+els.presetImport.addEventListener('change', () => {
+  const file = els.presetImport.files[0];
+  els.presetImport.value = '';
+  if (file) importPresets(file);
+});
+
+// Safari doesn't support closedby="any" yet: close dialogs on a click outside them there too.
 // The press and the release must both be outside, so a drag that ends there doesn't close it.
 if (!('closedBy' in HTMLDialogElement.prototype)) {
-  const outside = (event) => {
-    const r = els.locks.getBoundingClientRect();
-    return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom;
-  };
-  let pressedOutside = false;
-  els.locks.addEventListener('pointerdown', (event) => {
-    pressedOutside = outside(event);
-  });
-  els.locks.addEventListener('pointerup', (event) => {
-    if (pressedOutside && outside(event)) els.locks.close();
-  });
+  for (const dialog of document.querySelectorAll('dialog[closedby="any"]')) {
+    const outside = (event) => {
+      const r = dialog.getBoundingClientRect();
+      return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom;
+    };
+    let pressedOutside = false;
+    dialog.addEventListener('pointerdown', (event) => {
+      pressedOutside = outside(event);
+    });
+    dialog.addEventListener('pointerup', (event) => {
+      if (pressedOutside && outside(event)) dialog.close();
+    });
+  }
 }
 els.download.addEventListener('click', downloadWav);
 els.refPlay.addEventListener('click', () => {
@@ -1018,7 +1341,7 @@ document.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
   const t = event.target;
   const free = t === document.body || (t instanceof HTMLInputElement && t.type === 'range');
-  if (!free || els.play.disabled || els.locks.open) return;
+  if (!free || els.play.disabled || document.querySelector('dialog[open]')) return;
   event.preventDefault();
   togglePlay();
 });

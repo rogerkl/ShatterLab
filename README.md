@@ -73,6 +73,12 @@ a switch, a set of named options, or the seed.
   while you try the others.
 - **Presets** set every parameter. Neon's presets also set their seed, so each one is a single
   exact sound. The other engines' presets keep the current seed.
+- **Save preset…** keeps the current sound, seed included, under a name of your choice, and
+  **My presets…** lists them for the current engine: click one to load it (the list stays open,
+  so you can try several), or × to delete it. Saving under a name that is taken replaces that
+  preset. Your presets are stored in the browser. **Export** saves those of every engine to a
+  JSON file, and **Import** adds the presets from such a file without overwriting any: one
+  that is already here is skipped, and one whose name is taken gets a number added.
 - **Randomize all** and each group's **Randomize** draw from ranges chosen to give usable
   sounds; effects that are off by default often stay off. **Amount** sets how far they move
   from the current sound: 100% gives a completely new sound and seed, while a few percent gives

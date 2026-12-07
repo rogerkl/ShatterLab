@@ -93,6 +93,13 @@
       <div class="panel-head">
         <h2 id="presets-title">Presets</h2>
         <p class="hint" id="engine-about"></p>
+        <div class="preset-actions">
+          <button type="button" id="preset-save-open" disabled aria-haspopup="dialog">Save preset…</button>
+          <button type="button" id="presets-open" disabled aria-haspopup="dialog">
+            My presets…
+            <span id="preset-count" class="badge" hidden></span>
+          </button>
+        </div>
       </div>
       <div id="presets" class="presets"></div>
     </section>
@@ -100,24 +107,53 @@
     <form id="controls" class="controls" aria-label="Sound parameters"></form>
   </main>
 
-  <dialog id="locks" class="locks" closedby="any" aria-labelledby="locks-title" aria-describedby="locks-about">
-    <form method="dialog">
-      <header>
-        <h1 id="locks-title">Lock parameters</h1>
-        <p id="locks-about">
-          Randomize leaves locked parameters as they are. You can still change them yourself or
-          with a preset.
-        </p>
-      </header>
-      <div class="lock-body">
-        <div id="lock-groups" class="lock-groups"></div>
-      </div>
-      <footer>
-        <button type="button" id="lock-all">Lock all</button>
-        <button type="button" id="unlock-all">Unlock all</button>
-        <output id="lock-summary"></output>
-        <button value="done" class="primary">Done</button>
-      </footer>
+  <dialog id="locks" class="sheet" closedby="any" aria-labelledby="locks-title" aria-describedby="locks-about">
+    <header>
+      <h1 id="locks-title">Lock parameters</h1>
+      <p id="locks-about">
+        Randomize leaves locked parameters as they are. You can still change them yourself or
+        with a preset.
+      </p>
+    </header>
+    <div class="sheet-body">
+      <div id="lock-groups" class="lock-groups"></div>
+    </div>
+    <form method="dialog" class="sheet-footer">
+      <button type="button" id="lock-all">Lock all</button>
+      <button type="button" id="unlock-all">Unlock all</button>
+      <output id="lock-summary" class="sheet-status"></output>
+      <button value="done" class="primary">Done</button>
+    </form>
+  </dialog>
+
+  <dialog id="my-presets" class="sheet" closedby="any" aria-labelledby="my-presets-title" aria-describedby="my-presets-about">
+    <header>
+      <h1 id="my-presets-title">My presets</h1>
+      <p id="my-presets-about">
+        Saved in this browser. Export them to keep a copy or to move them to another browser.
+      </p>
+    </header>
+    <form id="preset-save" class="preset-save">
+      <label for="preset-name">Save the current sound as</label>
+      <input type="text" id="preset-name" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Name" required>
+      <button type="submit" id="preset-save-button">Save</button>
+    </form>
+    <div class="sheet-body">
+      <input type="search" id="preset-filter" class="preset-filter" placeholder="Find a preset" aria-label="Find a preset" hidden>
+      <ul id="preset-list" class="preset-list" aria-label="Your presets"></ul>
+      <p id="preset-empty" class="empty" hidden></p>
+    </div>
+    <form method="dialog" class="sheet-footer">
+      <button type="button" id="preset-export" title="Save the presets of every engine to a file">Export</button>
+      <label class="button file-button" title="Add the presets from an exported file">
+        Import…
+        <input type="file" id="preset-import" accept=".json,application/json" class="visually-hidden">
+      </label>
+      <span class="sheet-status">
+        <span id="preset-status" role="status"></span>
+        <button type="button" id="preset-undo" hidden>Undo</button>
+      </span>
+      <button value="done" class="primary">Done</button>
     </form>
   </dialog>
 </body>
