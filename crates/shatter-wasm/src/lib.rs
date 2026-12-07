@@ -6,11 +6,16 @@
 //! description of every engine's parameters and presets, and of the stats, from which the
 //! page builds its controls.
 //!
+//! A multi-impact sound is several renders mixed: `mix_start()`, then `render` and
+//! `mix_add(offset)` for each impact, then `mix_finish()`. Until it finishes (or
+//! `mix_cancel()`), the last result stays what `left_ptr`, `right_ptr` and `spectrogram` give.
+//!
 //! Pointers stay valid until the next call that renders or analyses. Any call may grow the
 //! memory, so JS must create its typed-array views after each call, never before.
 
 use shatter_core::analysis::{SpectrogramView, spectrogram as compute_spectrogram};
-use shatter_core::{ENGINES, Kind, ParamSpec, Preset};
+use shatter_core::mix::Mix;
+use shatter_core::{ENGINES, Kind, ParamSpec, Preset, Render, Stats};
 use std::fmt::Write;
 use std::sync::Mutex;
 
@@ -19,12 +24,15 @@ const STAT_NAMES: [&str; 4] = ["duration", "fragments", "resonant", "events"];
 
 struct State {
     params: Vec<f32>,
-    left: Vec<f32>,
-    right: Vec<f32>,
-    /// Mono mix of the last render, for its spectrogram (built on demand).
+    /// The last result: a render, or a finished mix.
+    out: Render,
+    /// Mono mix of `out`, for its spectrogram (built on demand).
     mono: Vec<f32>,
-    sample_rate: f32,
+    /// `out`'s stats, in the order of `STAT_NAMES`.
     stats: [f32; STAT_NAMES.len()],
+    /// A mix being made, and its latest render.
+    mix: Option<Mix>,
+    scratch: Option<Render>,
     /// A recording to analyse, written by the page.
     input: Vec<f32>,
     image: Vec<u8>,
@@ -35,15 +43,24 @@ impl State {
     fn new() -> Self {
         Self {
             params: Vec::new(),
-            left: Vec::new(),
-            right: Vec::new(),
+            out: Render { left: Vec::new(), right: Vec::new(), sample_rate: 48_000.0, stats: Stats::default() },
             mono: Vec::new(),
-            sample_rate: 48_000.0,
             stats: [0.0; STAT_NAMES.len()],
+            mix: None,
+            scratch: None,
             input: Vec::new(),
             image: Vec::new(),
             meta: meta_json(),
         }
+    }
+
+    /// Makes `render` the result.
+    fn set_out(&mut self, render: Render) {
+        let st = render.stats;
+        let count = |v: Option<u32>| v.map_or(f32::NAN, |n| n as f32);
+        self.stats = [st.duration, count(st.fragments), count(st.resonant), count(st.events)];
+        self.out = render;
+        self.mono = Vec::new();
     }
 }
 
@@ -78,34 +95,73 @@ pub extern "C" fn params_ptr(count: usize) -> *mut f32 {
 }
 
 /// Renders with engine number `engine` (its index in the metadata) and the values written
-/// at `params_ptr`. Returns the number of frames, 0 for an unknown engine.
+/// at `params_ptr`. Returns the number of frames, 0 for an unknown engine. During a mix the
+/// render waits for `mix_add` instead of becoming the result.
 #[unsafe(no_mangle)]
 pub extern "C" fn render(engine: usize, sample_rate: f32) -> usize {
     with_state(|s| {
         let Some(engine) = ENGINES.get(engine) else { return 0 };
         let out = engine.render(&s.params, sample_rate);
-        let st = out.stats;
-        let count = |v: Option<u32>| v.map_or(f32::NAN, |n| n as f32);
-        s.stats = [st.duration, count(st.fragments), count(st.resonant), count(st.events)];
-        s.left = out.left;
-        s.right = out.right;
-        s.sample_rate = out.sample_rate;
-        s.mono = Vec::new();
-        s.left.len()
+        let frames = out.left.len();
+        if s.mix.is_some() {
+            s.scratch = Some(out);
+        } else {
+            s.set_out(out);
+        }
+        frames
+    })
+}
+
+/// Starts a multi-impact mix (dropping any unfinished one).
+#[unsafe(no_mangle)]
+pub extern "C" fn mix_start() {
+    with_state(|s| {
+        s.mix = Some(Mix::new());
+        s.scratch = None;
+    })
+}
+
+/// Adds the latest render to the mix, starting `offset` seconds in.
+#[unsafe(no_mangle)]
+pub extern "C" fn mix_add(offset: f32) {
+    with_state(|s| {
+        if let (Some(mix), Some(render)) = (&mut s.mix, s.scratch.take()) {
+            mix.add(&render, offset);
+        }
+    })
+}
+
+/// Makes the mix the result and returns its number of frames.
+#[unsafe(no_mangle)]
+pub extern "C" fn mix_finish() -> usize {
+    with_state(|s| {
+        if let Some(mix) = s.mix.take() {
+            s.set_out(mix.finish());
+        }
+        s.out.left.len()
+    })
+}
+
+/// Drops an unfinished mix; the last result stays.
+#[unsafe(no_mangle)]
+pub extern "C" fn mix_cancel() {
+    with_state(|s| {
+        s.mix = None;
+        s.scratch = None;
     })
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn left_ptr() -> *const f32 {
-    with_state(|s| s.left.as_ptr())
+    with_state(|s| s.out.left.as_ptr())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn right_ptr() -> *const f32 {
-    with_state(|s| s.right.as_ptr())
+    with_state(|s| s.out.right.as_ptr())
 }
 
-/// Stats of the last render, in the order of the metadata's `stats` list.
+/// Stats of the last result, in the order of the metadata's `stats` list.
 #[unsafe(no_mangle)]
 pub extern "C" fn stats_ptr() -> *const f32 {
     with_state(|s| s.stats.as_ptr())
@@ -122,16 +178,16 @@ pub extern "C" fn input_ptr(len: usize) -> *mut f32 {
 }
 
 /// Spectrogram levels (`rows × cols` bytes, top row = highest frequency).
-/// `source` 0 = the last render, 1 = the input recording at `sample_rate`.
+/// `source` 0 = the last result, 1 = the input recording at `sample_rate`.
 #[unsafe(no_mangle)]
 pub extern "C" fn spectrogram(source: u32, sample_rate: f32, cols: usize, rows: usize, log_freq: u32, max_freq: f32) -> *const u8 {
     with_state(|s| {
         let view = SpectrogramView { cols: cols.max(1), rows: rows.max(1), log_freq: log_freq != 0, max_freq };
         s.image = if source == 0 {
-            if s.mono.len() != s.left.len() {
-                s.mono = s.left.iter().zip(&s.right).map(|(l, r)| 0.5 * (l + r)).collect();
+            if s.mono.len() != s.out.left.len() {
+                s.mono = s.out.left.iter().zip(&s.out.right).map(|(l, r)| 0.5 * (l + r)).collect();
             }
-            compute_spectrogram(&s.mono, s.sample_rate, &view)
+            compute_spectrogram(&s.mono, s.out.sample_rate, &view)
         } else {
             compute_spectrogram(&s.input, sample_rate.max(1.0), &view)
         };

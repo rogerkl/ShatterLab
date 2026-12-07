@@ -104,6 +104,32 @@
       <div id="presets" class="presets"></div>
     </section>
 
+    <section class="panel multi" aria-labelledby="multi-title">
+      <div class="panel-head">
+        <h2 id="multi-title">Multi impact</h2>
+        <p class="hint" id="multi-about">
+          Mixes several variations of the current sound, each struck at its own time. They vary
+          as far as Amount allows, leave locked parameters alone, and each gets a new seed unless
+          the seed is locked.
+        </p>
+        <button type="button" id="multi-new" disabled title="New variations and strike times">New mix</button>
+      </div>
+      <div class="multi-controls">
+        <div class="param">
+          <label for="multi-count">Impacts</label>
+          <output id="multi-count-out" for="multi-count">Off</output>
+          <input type="range" id="multi-count" min="1" max="16" step="1" value="1" disabled aria-describedby="multi-count-help">
+          <p class="help" id="multi-count-help">How many impacts to mix. 1 is off: just the current sound.</p>
+        </div>
+        <div class="param">
+          <label for="multi-window">Strike window</label>
+          <output id="multi-window-out" for="multi-window"></output>
+          <input type="range" id="multi-window" min="0" max="200" step="1" value="0" disabled aria-describedby="multi-window-help">
+          <p class="help" id="multi-window-help">The first impact strikes at once; the others at random times within this window.</p>
+        </div>
+      </div>
+    </section>
+
     <form id="controls" class="controls" aria-label="Sound parameters"></form>
   </main>
 

@@ -53,6 +53,11 @@ const els = {
   presetImport: $('preset-import'),
   presetStatus: $('preset-status'),
   presetUndo: $('preset-undo'),
+  multiCount: $('multi-count'),
+  multiCountOut: $('multi-count-out'),
+  multiWindow: $('multi-window'),
+  multiWindowOut: $('multi-window-out'),
+  multiNew: $('multi-new'),
 };
 
 const state = {
@@ -67,11 +72,14 @@ const state = {
   groupButtons: new Map(), // group → its Randomize button
   locked: new Set(), // Ids of the current engine's parameters that randomize leaves alone.
   preset: null, // The active preset, { name, custom }; null once anything is edited.
+  // Multi impact: how many impacts, the strike window in seconds, and the seed that picks
+  // their variations and strike times.
+  multi: { count: 1, window: 0.5, mix: 1 },
   logFreq: false,
-  render: null, // { key, left, right, sampleRate, stats, renderMs, image, buffer }
+  render: null, // { seq, key, impacts, left, right, sampleRate, stats, renderMs, image, buffer }
   reference: null, // { id, name, buffer, duration, image }
   busy: false,
-  inflight: null, // { seq, key, play }
+  inflight: null, // { seq, key, play, impacts, started, cancelled }
   renderSeq: 0, // Numbers renders, so a slow-to-decode older one never replaces a newer one.
   pending: null, // { play }: render again as soon as the worker is free.
   audio: null,
@@ -92,12 +100,17 @@ worker.addEventListener('message', ({ data }) => {
       return onReady(data.meta);
     case 'rendered':
       return onRendered(data);
+    case 'progress':
+      return onProgress(data);
+    case 'cancelled':
+      return onCancelled(data);
     case 'image':
       return onImage(data);
     case 'error':
       state.busy = false;
       state.inflight = null;
-      return showError(data.message);
+      showError(data.message);
+      if (state.pending) sendRender();
   }
 });
 worker.addEventListener('error', (event) => {
@@ -121,6 +134,9 @@ function onReady(meta) {
   els.lockOpen.disabled = false;
   els.presetSaveOpen.disabled = false;
   els.presetsOpen.disabled = false;
+  els.multiCount.disabled = false;
+  els.multiWindow.disabled = false;
+  syncMulti();
   const hash = new URLSearchParams(location.hash.slice(1));
   const fromHash = state.engines.findIndex((e) => e.id === hash.get('engine'));
   selectEngine(Math.max(0, fromHash));
@@ -340,52 +356,60 @@ function edited() {
   syncPresetButtons();
 }
 
+/** Randomizes the parameters that pass `filter` (see `vary`). */
+function randomize(filter) {
+  const values = vary(state.values, { filter, amount: randomAmount() });
+  if (!values) return;
+  values.forEach((v, index) => setValue(index, v));
+  edited();
+  requestRender({ play: els.autoplay.checked });
+}
+
+const randomAmount = () => els.randomAmount.valueAsNumber / 100;
+
 /**
- * Moves every parameter that passes `filter` toward a random value from its random range.
+ * A variation of `values`: every parameter that passes `filter` moves toward a random value
+ * from its random range. Returns the new values, or null if all those parameters are locked.
  *
- * The amount slider sets how far: 100% jumps all the way (a completely new sound), 5% moves
- * 5% of the way along the slider (so geometrically for log parameters), giving a small
- * variation of the current sound. Repeated small steps wander around the current sound
- * instead of drifting off, because every target comes from the sensible random range.
- * Options and switches move the same way and round to the nearest, so they only change
- * when the amount is above 50%.
+ * `amount` sets how far: 1 jumps all the way (a completely new sound), 0.05 moves 5% of the
+ * way along the slider (so geometrically for log parameters), giving a small variation.
+ * Repeated small steps wander around a sound instead of drifting off, because every target
+ * comes from the sensible random range. Options and switches move the same way and round to
+ * the nearest, so they only change when the amount is above 50%.
  *
  * The seed can't be nudged a little (any new seed rearranges every shard), so it only
- * changes at 100%; "New variation" changes it on its own.
+ * changes at 100%, or always with `newSeed`; "New variation" changes it on its own.
  *
  * A parameter tied to another (Neon's duration cap follows its speed) is randomized along
- * with it, after it.
+ * with it, after it. Locked parameters are left as they are.
  *
- * Locked parameters are left as they are.
+ * `random(index)` gives the random numbers for parameter `index`: Math.random, or a seeded
+ * generator so that the same variation can be made again.
  */
-function randomize(filter) {
-  const amount = els.randomAmount.valueAsNumber / 100;
+function vary(values, { filter = () => true, amount, newSeed = false, random = () => Math.random }) {
   const free = (spec) => !state.locked.has(spec.id);
   const chosen = new Set(state.specs.filter((s) => free(s) && filter(s)).map((s) => s.id));
   for (const spec of state.specs) {
     if (free(spec) && chosen.has(spec.random.per)) chosen.add(spec.id);
   }
-  if (!chosen.size) return;
+  if (!chosen.size) return null;
+  const out = values.slice();
   state.specs.forEach((spec, index) => {
     if (!chosen.has(spec.id)) return;
+    const rand = random(index);
+    const from = out[index];
+    let v;
     if (spec.kind === 'seed') {
-      if (amount >= 1) setValue(index, randomValue(spec));
-      return;
+      v = newSeed || amount >= 1 ? randomValue(spec, rand, out) : from;
+    } else {
+      const target = randomValue(spec, rand, out);
+      if (amount >= 1) v = target;
+      else if (!isSlider(spec)) v = from + (target - from) * amount;
+      else v = fromSlider(spec, toSlider(spec, from) + (toSlider(spec, target) - toSlider(spec, from)) * amount);
     }
-    const target = randomValue(spec);
-    if (amount >= 1) {
-      setValue(index, target);
-      return;
-    }
-    if (!isSlider(spec)) {
-      setValue(index, state.values[index] + (target - state.values[index]) * amount);
-      return;
-    }
-    const from = toSlider(spec, state.values[index]);
-    setValue(index, fromSlider(spec, from + (toSlider(spec, target) - from) * amount));
+    out[index] = quantize(spec, v);
   });
-  edited();
-  requestRender({ play: els.autoplay.checked });
+  return out;
 }
 
 /** Shows the randomize amount and remembers it between visits. */
@@ -403,17 +427,18 @@ function syncRandomAmount() {
   }
 }
 
-function randomValue(spec) {
+/** A value from the parameter's random range; one tied to another reads it from `values`. */
+function randomValue(spec, random = Math.random, values = state.values) {
   const { min, max, neutral, per, k } = spec.random;
-  if (spec.kind === 'seed') return Math.round(min + Math.random() * (max - min));
-  if (Math.random() < neutral) return spec.default;
+  if (spec.kind === 'seed') return Math.round(min + random() * (max - min));
+  if (random() < neutral) return spec.default;
   if (per) {
     // Inversely proportional to the other parameter, give or take 25%.
-    const other = state.values[state.specs.findIndex((s) => s.id === per)];
-    return clamp((k / other) * (0.8 + 0.45 * Math.random()), min, max);
+    const other = values[state.specs.findIndex((s) => s.id === per)];
+    return clamp((k / other) * (0.8 + 0.45 * random()), min, max);
   }
-  if (spec.kind === 'toggle' || spec.kind === 'choice') return Math.floor(min + Math.random() * (max - min + 1));
-  const t = Math.random();
+  if (spec.kind === 'toggle' || spec.kind === 'choice') return Math.floor(min + random() * (max - min + 1));
+  const t = random();
   return isLog(spec) ? min * (max / min) ** t : min + t * (max - min);
 }
 
@@ -457,6 +482,7 @@ function setLocked(ids, locked) {
   }
   saveLocks();
   syncLocks();
+  if (state.multi.count > 1) requestRender(); // The impacts vary differently now.
 }
 
 /**
@@ -768,20 +794,94 @@ function freeName(engine, name) {
   }
 }
 
+// --- Multi impact --------------------------------------------------------------------------
+
+const MAX_WINDOW = 8; // seconds
+
+/**
+ * The impacts to render, [{ values, offset }]: just the current sound when there is one.
+ *
+ * Otherwise each impact is a variation of the current sound, made like Randomize all with the
+ * Amount and the locks, but always with a new seed unless the seed is locked. Each one varies
+ * from the current sound itself, never from another impact, so however many there are they
+ * stay around it. The first strikes at once, the others at random times within the window.
+ *
+ * Every random number comes from the mix seed, the impact and the parameter. So the same
+ * settings make the same mix, and a change only changes what it affects: moving a slider moves
+ * every impact with it, and one impact more adds one without changing the others.
+ */
+function impacts() {
+  const { count, window, mix } = state.multi;
+  if (count <= 1) return [{ values: state.values.slice(), offset: 0 }];
+  const amount = randomAmount();
+  return Array.from({ length: count }, (_, i) => ({
+    values: vary(state.values, { amount, newSeed: true, random: (index) => seeded(mix, i, index) }) ?? state.values.slice(),
+    offset: i === 0 ? 0 : Math.round(window * seeded(mix, i, -1)() * 1000) / 1000,
+  }));
+}
+
+/** A random generator (mulberry32) seeded from whole numbers: the same keys, the same numbers. */
+function seeded(...keys) {
+  let a = 0x9e3779b9;
+  for (const key of keys) {
+    a = Math.imul(a ^ key, 0x85ebca6b);
+    a ^= a >>> 13;
+    a = Math.imul(a, 0xc2b2ae35);
+    a ^= a >>> 16;
+  }
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** The window slider is quadratic, so short windows (a flam of a few ms) are easy to set. */
+const windowToSlider = (seconds) => Math.round(Math.sqrt(seconds / MAX_WINDOW) * SLIDER_STEPS);
+const sliderToWindow = (pos) => Math.round(MAX_WINDOW * (pos / SLIDER_STEPS) ** 2 * 1000) / 1000;
+
+function syncMulti() {
+  const { count, window } = state.multi;
+  els.multiCount.value = String(count);
+  els.multiWindow.value = String(windowToSlider(window));
+  els.multiCountOut.value = count > 1 ? String(count) : 'Off';
+  els.multiWindowOut.value = window < 1 ? `${Math.round(window * 1000)} ms` : `${window.toFixed(2)} s`;
+  for (const [input, output] of [[els.multiCount, els.multiCountOut], [els.multiWindow, els.multiWindowOut]]) {
+    input.setAttribute('aria-valuetext', output.value);
+    const at = ((input.valueAsNumber - input.min) / (input.max - input.min)) * 100;
+    input.style.setProperty('--fill-to', `${at}%`);
+  }
+  els.multiNew.disabled = count <= 1;
+}
+
+function newMix() {
+  let mix;
+  do mix = 1 + Math.floor(Math.random() * 99_999);
+  while (mix === state.multi.mix);
+  state.multi.mix = mix;
+  requestRender({ play: els.autoplay.checked });
+}
+
 // --- Values --------------------------------------------------------------------------------
 
 const isSlider = (spec) => spec.kind === 'linear' || spec.kind === 'log' || spec.kind === 'count';
 const isLog = (spec) => spec.kind === 'log' || spec.kind === 'count';
 const isWhole = (spec) => !(spec.kind === 'linear' || spec.kind === 'log');
 
-function setValue(index, value, { fromSlider = false } = {}) {
-  const spec = state.specs[index];
-  let v = Math.min(spec.max, Math.max(spec.min, value));
-  if (isWhole(spec)) v = Math.round(v);
-  else if (spec.step > 0) v = Number((Math.round(v / spec.step) * spec.step).toFixed(6));
+/** Clamps a value to its range and rounds it as the parameter is stored. */
+function quantize(spec, value) {
+  const v = Math.min(spec.max, Math.max(spec.min, value));
+  if (isWhole(spec)) return Math.round(v);
+  if (spec.step > 0) return Number((Math.round(v / spec.step) * spec.step).toFixed(6));
   // Four significant digits: far finer than anyone can hear, and short enough that the URL
   // holds the exact value, so a shared link reproduces exactly the same sound.
-  else v = Number(v.toPrecision(4));
+  return Number(v.toPrecision(4));
+}
+
+function setValue(index, value, { fromSlider = false } = {}) {
+  const spec = state.specs[index];
+  const v = quantize(spec, value);
   state.values[index] = v;
 
   const ui = state.ui.get(spec.id);
@@ -874,24 +974,55 @@ function requestRender({ play = false } = {}) {
     return;
   }
   state.pending = { play };
-  if (!state.busy) sendRender();
+  if (!state.busy) {
+    sendRender();
+  } else if (state.inflight.impacts > 1 && !state.inflight.cancelled) {
+    // A mix can take a while: it stops after the impact it is on, and this one starts.
+    state.inflight.cancelled = true;
+    worker.postMessage({ type: 'cancel', seq: state.inflight.seq });
+  }
 }
 
-/** Identifies a sound: the engine and all its values. */
+/**
+ * Identifies a sound: the engine and all its values, and for a multi impact everything the
+ * impacts depend on.
+ */
 function renderKey() {
-  return `${state.engine}:${state.values.join(',')}`;
+  const { count, window, mix } = state.multi;
+  const multi = count > 1 ? `|${count}:${window}:${mix}:${randomAmount()}:${[...state.locked].sort()}` : '';
+  return `${state.engine}:${state.values.join(',')}${multi}`;
 }
 
 function sendRender() {
   const { play } = state.pending;
   state.pending = null;
   state.busy = true;
-  state.inflight = { seq: ++state.renderSeq, key: renderKey(), play };
+  const list = impacts();
+  const seq = ++state.renderSeq;
+  state.inflight = { seq, key: renderKey(), play, impacts: list.length, started: performance.now(), cancelled: false };
   worker.postMessage({
-    type: 'render', engine: state.engine, values: state.values.slice(), sampleRate: SAMPLE_RATE, view: specView(els.renderSpec),
+    type: 'render', seq, engine: state.engine, impacts: list, sampleRate: SAMPLE_RATE, view: specView(els.renderSpec),
   });
   writeHash();
   if (!state.render) setStatus('Rendering…');
+}
+
+/** A mix reports each impact; if it takes a while, the status line says how far it is. */
+function onProgress({ seq, done, total }) {
+  const job = state.inflight;
+  if (job?.seq !== seq || job.cancelled || performance.now() - job.started < 300) return;
+  setStatus(`Rendering impact ${done + 1} of ${total}…`);
+}
+
+function onCancelled({ seq }) {
+  const job = state.inflight;
+  if (job?.seq !== seq) return;
+  state.busy = false;
+  state.inflight = null;
+  if (state.pending) {
+    state.pending.play ||= job.play;
+    sendRender();
+  }
 }
 
 async function onRendered(msg) {
@@ -906,7 +1037,7 @@ async function onRendered(msg) {
   // of order. Keep only the newest.
   if (state.render && state.render.seq > job.seq) return;
   state.render = {
-    seq: job.seq, key: job.key, left: msg.left, right: msg.right, sampleRate: msg.sampleRate, stats, renderMs: msg.renderMs, image, buffer: null,
+    seq: job.seq, key: job.key, impacts: job.impacts, left: msg.left, right: msg.right, sampleRate: msg.sampleRate, stats, renderMs: msg.renderMs, image, buffer: null,
   };
   els.download.disabled = false;
   drawAll();
@@ -951,7 +1082,8 @@ function showStats() {
   const { stats, renderMs } = state.render;
   const count = (n, what) => (Number.isFinite(n) ? `${number.format(n)} ${what}` : null);
   const shards = [count(stats.fragments, 'shards'), count(stats.resonant, 'ringing')].filter(Boolean).join(', ');
-  const parts = [`${stats.duration.toFixed(2)} s`, shards, count(stats.events, 'impacts'), `rendered in ${Math.round(renderMs)} ms`];
+  const mix = state.render.impacts > 1 ? `Mix of ${state.render.impacts} impacts` : null;
+  const parts = [mix, `${stats.duration.toFixed(2)} s`, shards, count(stats.events, 'collisions'), `rendered in ${Math.round(renderMs)} ms`];
   setStatus(parts.filter(Boolean).join(' · '));
 }
 
@@ -1195,16 +1327,45 @@ function writeHash() {
     .filter(([, v, d]) => v !== d)
     .map(([id, v]) => `${id}=${v}`);
   if (state.engine > 0) parts.unshift(`engine=${state.engines[state.engine].id}`);
+  // A multi impact also depends on the amount and the locks.
+  const { count, window, mix } = state.multi;
+  if (count > 1) {
+    parts.push(`impacts=${count}`, `window=${window}`, `mix=${mix}`, `amount=${els.randomAmount.valueAsNumber}`);
+    const locked = state.specs.filter((s) => state.locked.has(s.id)).map((s) => s.id);
+    if (locked.length) parts.push(`locked=${locked.join(',')}`);
+  }
   const url = parts.length ? `#${parts.join('&')}` : location.pathname + location.search;
   history.replaceState(null, '', url);
 }
 
-/** Applies values from the URL to the current engine. */
+/** Applies values from the URL to the current engine, and a multi impact's settings. */
 function applyHash(params) {
   state.specs.forEach((spec, index) => {
     const v = Number.parseFloat(params.get(spec.id));
     if (Number.isFinite(v)) setValue(index, v);
   });
+  const count = Number.parseInt(params.get('impacts'), 10);
+  if (!(count > 1)) return;
+  const read = (name, lo, hi, fallback) => {
+    const v = Number.parseFloat(params.get(name));
+    return Number.isFinite(v) ? clamp(v, lo, hi) : fallback;
+  };
+  state.multi = {
+    count: Math.min(count, Number(els.multiCount.max)),
+    window: read('window', 0, MAX_WINDOW, state.multi.window),
+    mix: Math.round(read('mix', 1, 99_999, state.multi.mix)),
+  };
+  els.randomAmount.value = String(Math.round(read('amount', 1, 100, els.randomAmount.valueAsNumber)));
+  syncRandomAmount();
+  // Exactly the locks the link was made with, none if it lists none.
+  const locked = new Set(params.get('locked')?.split(',') ?? []);
+  state.locked.clear();
+  for (const spec of state.specs) {
+    if (locked.has(spec.id)) state.locked.add(spec.id);
+  }
+  saveLocks();
+  syncLocks();
+  syncMulti();
 }
 
 // --- Export --------------------------------------------------------------------------------
@@ -1214,7 +1375,8 @@ function downloadWav() {
   if (!r) return;
   const blob = encodeWav(r.left, r.right, r.sampleRate);
   const seed = state.values[state.specs.findIndex((s) => s.kind === 'seed')];
-  saveFile(blob, `shatter-${engineId()}-${slug(state.preset?.name ?? 'custom')}-${seed}.wav`);
+  const mix = r.impacts > 1 ? `-x${r.impacts}` : '';
+  saveFile(blob, `shatter-${engineId()}-${slug(state.preset?.name ?? 'custom')}-${seed}${mix}.wav`);
 }
 
 function saveFile(blob, name) {
@@ -1271,7 +1433,27 @@ try {
 }
 els.randomAmount.value = String(savedAmount >= 1 && savedAmount <= 100 ? savedAmount : 100);
 syncRandomAmount();
-els.randomAmount.addEventListener('input', syncRandomAmount);
+els.randomAmount.addEventListener('input', () => {
+  syncRandomAmount();
+  if (state.multi.count > 1) requestRender(); // The impacts vary by the amount.
+});
+els.randomAmount.addEventListener('change', () => {
+  if (state.multi.count > 1) requestRender({ play: els.autoplay.checked });
+});
+els.multiCount.addEventListener('input', () => {
+  state.multi.count = els.multiCount.valueAsNumber;
+  syncMulti();
+  requestRender();
+});
+els.multiWindow.addEventListener('input', () => {
+  state.multi.window = sliderToWindow(els.multiWindow.valueAsNumber);
+  syncMulti();
+  requestRender();
+});
+for (const input of [els.multiCount, els.multiWindow]) {
+  input.addEventListener('change', () => requestRender({ play: els.autoplay.checked }));
+}
+els.multiNew.addEventListener('click', newMix);
 els.lockOpen.addEventListener('click', openLocks);
 els.lockAll.addEventListener('click', () => setLocked(state.specs.map((s) => s.id), true));
 els.unlockAll.addEventListener('click', () => setLocked(state.specs.map((s) => s.id), false));

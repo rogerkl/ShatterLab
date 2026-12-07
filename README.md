@@ -54,8 +54,9 @@ every preset and for random settings.
 | `crates/shatter-core/src/lib.rs` | The engine list (`ENGINES`) and the shared render result. |
 | `crates/shatter-core/src/param.rs` | Parameter and preset descriptions shared by all engines. The page builds every control, preset button and randomize range from these. |
 | `crates/shatter-core/src/analysis.rs` | Spectrograms, for renders and for recordings to compare with. |
+| `crates/shatter-core/src/mix.rs` | Mixes several renders, each at its own time, into a multi-impact sound. |
 | `crates/shatter-core/src/{opus,neon,fable}/` | The engines, one module each, with their own parameters, presets, random generator, filters and reverb. |
-| `crates/shatter-wasm` | C-ABI WebAssembly exports: metadata, render and spectrogram. |
+| `crates/shatter-wasm` | C-ABI WebAssembly exports: metadata, render, mix and spectrogram. |
 | `web/` | The page: `app.js` (UI), `engine-worker.js` (runs the WASM off the main thread), `style.css`. |
 
 Some code from the original projects isn't needed here. The page does WAV export and the shared
@@ -88,6 +89,15 @@ a switch, a set of named options, or the seed.
   randomizing leaves them as they are. A lock icon marks them on the page. You can still
   change a locked parameter by hand or with a preset. Each engine has its own locks, and the
   browser remembers them, like the amount.
+- **Multi impact** mixes several variations of the current sound, each striking at its own
+  time: set how many **Impacts** and the **Strike window**. The first impact strikes at once and
+  the others at random times within the window. Each impact varies from the current sound as
+  far as **Amount** allows and leaves locked parameters alone, like Randomize all, but each
+  gets a new seed unless the seed is locked. They all vary from the current sound itself, so
+  they never drift away from it. The same settings always give the same mix; **New mix** draws
+  other variations and strike times. The mix is turned down to the peak of its loudest impact.
+  A long mix stops early when you change something, so the controls stay quick. The link then
+  also holds the impacts, window, mix, amount and locks.
 - **Click the spectrogram or waveform** to play from that point. **Space** plays and stops.
 - **Compare with a recording…** shows a recording's spectrogram on the same time axis.
 - The URL holds the engine and every changed value, so a sound can be bookmarked or shared.

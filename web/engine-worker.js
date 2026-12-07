@@ -2,14 +2,18 @@
 // while a sound renders.
 //
 // The module exports a plain C ABI: write parameters at params_ptr(count), call
-// render(engine, sampleRate), read the audio at left_ptr()/right_ptr(). Any call can grow WebAssembly memory, which replaces
-// memory.buffer, so typed-array views are always created *after* the call that returns the
-// pointer.
+// render(engine, sampleRate), read the audio at left_ptr()/right_ptr(). Any call can grow
+// WebAssembly memory, which replaces memory.buffer, so typed-array views are always created
+// *after* the call that returns the pointer.
+//
+// A multi-impact sound renders each impact in turn and mixes them in the module. Between
+// impacts the worker lets other messages in, so a newer request can cancel a long mix.
 
 const PALETTE = buildPalette();
 let wasm = null;
 let statNames = [];
 let inputRate = 48000;
+let cancelSeq = -1; // The render the page no longer wants.
 
 const ready = (async () => {
   const response = await fetch(new URL('./shatter.wasm', import.meta.url));
@@ -29,6 +33,10 @@ ready.then(
 );
 
 self.addEventListener('message', async ({ data }) => {
+  if (data.type === 'cancel') {
+    cancelSeq = data.seq;
+    return;
+  }
   try {
     await ready;
   } catch {
@@ -37,7 +45,7 @@ self.addEventListener('message', async ({ data }) => {
   try {
     switch (data.type) {
       case 'render':
-        render(data);
+        await render(data);
         break;
       case 'analyze':
         analyze(data);
@@ -54,13 +62,37 @@ self.addEventListener('message', async ({ data }) => {
   }
 });
 
-function render({ engine, values, sampleRate, view }) {
-  const paramsPtr = wasm.params_ptr(values.length);
-  floats(paramsPtr, values.length).set(values);
-
+/**
+ * Renders `impacts` ([{ values, offset }]) and mixes them, each starting `offset` seconds in.
+ * A single impact at 0 is rendered on its own, exactly as the engine makes it.
+ */
+async function render({ seq, engine, impacts, sampleRate, view }) {
   const started = performance.now();
-  const frames = wasm.render(engine, sampleRate);
-  if (frames === 0) throw new Error(`Unknown engine ${engine}`);
+  let frames;
+  if (impacts.length === 1 && impacts[0].offset === 0) {
+    frames = renderOne(engine, impacts[0].values, sampleRate);
+  } else {
+    wasm.mix_start();
+    try {
+      for (const [i, { values, offset }] of impacts.entries()) {
+        if (i > 0) {
+          postMessage({ type: 'progress', seq, done: i, total: impacts.length });
+          await new Promise((resolve) => setTimeout(resolve)); // Lets a cancel in.
+          if (cancelSeq === seq) {
+            wasm.mix_cancel();
+            postMessage({ type: 'cancelled', seq });
+            return;
+          }
+        }
+        renderOne(engine, values, sampleRate);
+        wasm.mix_add(offset);
+      }
+    } catch (err) {
+      wasm.mix_cancel(); // So the next render isn't taken for part of this mix.
+      throw err;
+    }
+    frames = wasm.mix_finish();
+  }
   const renderMs = performance.now() - started;
 
   const leftPtr = wasm.left_ptr();
@@ -72,9 +104,17 @@ function render({ engine, values, sampleRate, view }) {
   const image = spectrogram(0, sampleRate, view);
 
   postMessage(
-    { type: 'rendered', left, right, sampleRate, stats, statNames, renderMs, image },
+    { type: 'rendered', seq, left, right, sampleRate, stats, statNames, renderMs, image },
     [left.buffer, right.buffer, image.data.buffer],
   );
+}
+
+function renderOne(engine, values, sampleRate) {
+  const paramsPtr = wasm.params_ptr(values.length);
+  floats(paramsPtr, values.length).set(values);
+  const frames = wasm.render(engine, sampleRate);
+  if (frames === 0) throw new Error(`Unknown engine ${engine}`);
+  return frames;
 }
 
 function analyze({ samples, sampleRate, view, refId }) {

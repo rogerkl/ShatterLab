@@ -5,11 +5,13 @@
 //! engine, values and seed always give the same sound.
 //!
 //! Shared by all engines: the parameter and preset descriptions the page builds its controls
-//! from ([`param`]) and the spectrogram ([`analysis`]). Each engine keeps its own random
-//! generator, filters and reverb, so it sounds exactly as it did on its own.
+//! from ([`param`]), the spectrogram ([`analysis`]) and the mixing of several renders into a
+//! multi-impact sound ([`mix`]). Each engine keeps its own random generator, filters and
+//! reverb, so it sounds exactly as it did on its own.
 
 pub mod analysis;
 pub mod fable;
+pub mod mix;
 pub mod neon;
 pub mod opus;
 pub mod param;
