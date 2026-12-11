@@ -53,22 +53,35 @@ pub struct Random {
     /// Chance of staying at the default. Effects that are off by default use this, so a
     /// random sound doesn't switch every effect on at once.
     pub neutral: f32,
-    /// Ties this parameter to another one: the value becomes `k / other`, give or take 25%,
-    /// kept within `min..max`. Used for a duration that has to fit the speed.
-    pub per: Option<(&'static str, f32)>,
+    /// Ties this parameter to another one: the value becomes `k × other^power`, give or take
+    /// 25%, kept within `min..max`. Used for a length that has to fit the speed.
+    pub per: Option<(&'static str, f32, f32)>,
+    /// Randomize leaves this parameter alone, as if it were locked (output settings).
+    pub keep: bool,
 }
 
 impl Random {
     pub const fn range(min: f32, max: f32) -> Self {
-        Self { min, max, neutral: 0.0, per: None }
+        Self { min, max, neutral: 0.0, per: None, keep: false }
+    }
+
+    /// Never randomized.
+    pub const fn keep() -> Self {
+        Self { min: 0.0, max: 1.0, neutral: 0.0, per: None, keep: true }
     }
 
     pub const fn neutral(self, chance: f32) -> Self {
         Self { neutral: chance, ..self }
     }
 
+    /// `k / other`: for a duration that has to fit a speed.
     pub const fn per(self, param: &'static str, k: f32) -> Self {
-        Self { per: Some((param, k)), ..self }
+        Self { per: Some((param, k, -1.0)), ..self }
+    }
+
+    /// `k × other`: for a duration that has to fit a time stretch.
+    pub const fn follows(self, param: &'static str, k: f32) -> Self {
+        Self { per: Some((param, k, 1.0)), ..self }
     }
 }
 
@@ -181,7 +194,7 @@ pub fn check_tables(specs: &[ParamSpec], presets: &[Preset]) {
         assert!(s.min < s.max && s.min <= s.default && s.default <= s.max, "{}", s.id);
         assert_eq!(s.clamp(s.default), s.default, "{}: default not on a whole number", s.id);
         let r = s.random;
-        assert!(s.min <= r.min && r.min < r.max && r.max <= s.max, "{}: random range", s.id);
+        assert!(r.keep || (s.min <= r.min && r.min < r.max && r.max <= s.max), "{}: random range", s.id);
         assert!((0.0..1.0).contains(&r.neutral), "{}", s.id);
         if s.kind.is_log() {
             assert!(s.min > 0.0, "{}: log scale from 0", s.id);
@@ -189,8 +202,8 @@ pub fn check_tables(specs: &[ParamSpec], presets: &[Preset]) {
         if let Kind::Choice(options) = s.kind {
             assert_eq!((s.min, s.max), (0.0, options.len() as f32 - 1.0), "{}", s.id);
         }
-        if let Some((other, k)) = r.per {
-            assert!(k > 0.0 && specs.iter().position(|o| o.id == other) < specs.iter().position(|o| o.id == s.id), "{}", s.id);
+        if let Some((other, k, power)) = r.per {
+            assert!(power.abs() == 1.0 && k > 0.0 && specs.iter().position(|o| o.id == other) < specs.iter().position(|o| o.id == s.id), "{}", s.id);
         }
         assert!(s.bands.windows(2).all(|w| w[0].0 < w[1].0), "{}: bands", s.id);
     }

@@ -86,7 +86,7 @@ pub static ENGINES: &[Engine] = &[
         id: "fable",
         name: "Fable",
         author: "Claude Fable 5.2",
-        description: "An event score of thumps, cracks and falling shards, rendered as damped sinusoids and noise bursts.",
+        description: "Event-driven modal synthesis: a fracture model follows every fragment to rest, and each contact drives its plate modes with a short rattle of noise.",
         params: fable::PARAMS,
         presets: fable::PRESETS,
         render: fable::render,

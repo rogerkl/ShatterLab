@@ -19,7 +19,7 @@ macro_rules! define_params {
             $( ParamSpec {
                 id: stringify!($id), label: $label, group: $group, min: $min, max: $max,
                 default: $default, step: $step, kind: Kind::$scale, unit: $unit, help: $help,
-                random: Random { min: $rmin, max: $rmax, neutral: $neutral, per: None }, bands: &[],
+                random: Random { min: $rmin, max: $rmax, neutral: $neutral, per: None, keep: false }, bands: &[],
             }, )*
         ];
 

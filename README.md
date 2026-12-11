@@ -41,11 +41,11 @@ Then publish a release with a tag such as `v0.1.0`.
 |---|---|---|
 | **Opus** | Claude Opus 5.5 | Physically informed modal synthesis. The glass breaks into shards with power-law sizes, and each shard is a bank of plate resonances (pitch ∝ thickness / size²). Every collision, landing and bounce strikes those resonances again. Time, pitch and ring length are independent. |
 | **Neon** | Gemini 4 Neon | Five layers: pre-crack creaks with the striker's impact and the intact pane ringing, a dense burst of crack snaps, modal shards with bounce and avalanche physics, a sparkle of glass dust, then early reflections, a shimmering FDN reverb and a limiter. |
-| **Fable** | Claude Fable 5.2 | An event score: an impact thump, the pane ringing, cracking, then every shard falling and bouncing with its own plate overtones. Ringing parts are rendered as damped sinusoids and contacts as filtered noise bursts. |
+| **Fable** | Claude Fable 5.2 | Event-driven modal synthesis, calibrated against recordings. A seeded fracture model breaks the object into shards, gives each the plate modes its size and thickness allow, and follows it through every clash, landing, bounce and settle. Each contact drives the modes with a few milliseconds of noise, the rattle of glass coming to rest, rather than a single click. Six kinds of glass, four floors, and a world scale for miniatures and giants. |
 
 Each engine was moved here from its own project without changes to its sound. The same
 settings and seed give the same samples as the original, bit for bit; this was checked for
-every preset and for random settings.
+every preset and for random settings. Fable is its second version, which replaced the first.
 
 ## Layout
 
@@ -61,8 +61,9 @@ every preset and for random settings.
 
 Some code from the original projects isn't needed here. The page does WAV export and the shared
 Rust spectrogram for all engines, so Neon's WAV encoder, spectrogram and verify tool, its
-TypeScript UI, and Fable's command-line tool and single-file build were left out. Neon's presets
-moved from TypeScript into Rust, next to its parameters.
+TypeScript UI, and Fable's command-line tool, WAV writer, spectrogram, calibration scripts and
+single-file build were left out. Neon's presets moved from TypeScript into Rust, next to its
+parameters.
 
 To add a parameter, add a `ParamSpec` to the engine's `PARAMS` table and read it in the engine.
 The page picks it up without any changes. A parameter can be a slider (linear, log or a count),
@@ -72,8 +73,8 @@ a switch, a set of named options, or the seed.
 
 - **Engine** (top bar) switches the presets and parameters. Each engine keeps its own settings
   while you try the others.
-- **Presets** set every parameter. Neon's presets also set their seed, so each one is a single
-  exact sound. The other engines' presets keep the current seed.
+- **Presets** set every parameter. Neon's and Fable's presets also set their seed, so each one
+  is a single exact sound. Opus's presets keep the current seed.
 - **Save preset…** keeps the current sound, seed included, under a name of your choice, and
   **My presets…** lists them for the current engine: click one to load it (the list stays open,
   so you can try several), or × to delete it. Saving under a name that is taken replaces that
@@ -81,10 +82,12 @@ a switch, a set of named options, or the seed.
   JSON file, and **Import** adds the presets from such a file without overwriting any: one
   that is already here is skipped, and one whose name is taken gets a number added.
 - **Randomize all** and each group's **Randomize** draw from ranges chosen to give usable
-  sounds; effects that are off by default often stay off. **Amount** sets how far they move
-  from the current sound: 100% gives a completely new sound and seed, while a few percent gives
-  small variations and keeps the seed. Switches and options only change when the amount is above
-  50%. Neon's duration cap follows its speed, so slow-motion sounds aren't cut short.
+  sounds; effects that are off by default often stay off, and output settings (Fable's
+  normalize and output level) are left alone. **Amount** sets how far they move from the
+  current sound: 100% gives a completely new sound and seed, while a few percent gives small
+  variations and keeps the seed. Switches and options only change when the amount is above 50%.
+  Neon's duration cap and Fable's maximum length follow the speed, so slow-motion sounds aren't
+  cut short.
 - **Lock…** opens a list of the engine's parameters, where you can lock any of them so that
   randomizing leaves them as they are. A lock icon marks them on the page. You can still
   change a locked parameter by hand or with a preset. Each engine has its own locks, and the

@@ -252,8 +252,11 @@ fn param_json(s: &mut String, p: &ParamSpec) {
     );
     let r = p.random;
     let _ = write!(s, ",\"random\":{{\"min\":{},\"max\":{},\"neutral\":{}", r.min, r.max, r.neutral);
-    if let Some((other, k)) = r.per {
-        let _ = write!(s, ",\"per\":{},\"k\":{}", json_str(other), k);
+    if let Some((other, k, power)) = r.per {
+        let _ = write!(s, ",\"per\":{},\"k\":{},\"power\":{}", json_str(other), k, power);
+    }
+    if r.keep {
+        s.push_str(",\"keep\":true");
     }
     s.push('}');
     if let Kind::Choice(options) = p.kind {

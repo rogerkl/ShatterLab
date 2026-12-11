@@ -189,8 +189,8 @@ function buildControls() {
     let fieldset = groups.get(spec.group);
     if (!fieldset) {
       fieldset = el('fieldset', { class: 'panel group' }, el('legend', {}, spec.group));
-      // The seed has its own Randomize button; every other group gets one.
-      if (state.specs.some((s) => s.group === spec.group && s.kind !== 'seed')) {
+      // The seed has its own Randomize button; every other group that randomize changes gets one.
+      if (state.specs.some((s) => s.group === spec.group && s.kind !== 'seed' && !s.random.keep)) {
         const button = el('button', { type: 'button', class: 'group-random', 'aria-label': `Randomize ${spec.group}` }, 'Randomize');
         button.addEventListener('click', () => randomize((s) => s.group === spec.group && s.kind !== 'seed'));
         fieldset.append(button);
@@ -387,7 +387,7 @@ const randomAmount = () => els.randomAmount.valueAsNumber / 100;
  * generator so that the same variation can be made again.
  */
 function vary(values, { filter = () => true, amount, newSeed = false, random = () => Math.random }) {
-  const free = (spec) => !state.locked.has(spec.id);
+  const free = randomizes;
   const chosen = new Set(state.specs.filter((s) => free(s) && filter(s)).map((s) => s.id));
   for (const spec of state.specs) {
     if (free(spec) && chosen.has(spec.random.per)) chosen.add(spec.id);
@@ -427,15 +427,19 @@ function syncRandomAmount() {
   }
 }
 
+/** Whether randomizing may change the parameter: it isn't locked, and it isn't one randomize
+ *  always leaves alone (an output level). */
+const randomizes = (spec) => !spec.random.keep && !state.locked.has(spec.id);
+
 /** A value from the parameter's random range; one tied to another reads it from `values`. */
 function randomValue(spec, random = Math.random, values = state.values) {
   const { min, max, neutral, per, k } = spec.random;
   if (spec.kind === 'seed') return Math.round(min + random() * (max - min));
   if (random() < neutral) return spec.default;
   if (per) {
-    // Inversely proportional to the other parameter, give or take 25%.
+    // Proportional or inversely proportional to the other parameter, give or take 25%.
     const other = values[state.specs.findIndex((s) => s.id === per)];
-    return clamp((k / other) * (0.8 + 0.45 * random()), min, max);
+    return clamp(k * other ** (spec.random.power ?? -1) * (0.8 + 0.45 * random()), min, max);
   }
   if (spec.kind === 'toggle' || spec.kind === 'choice') return Math.floor(min + random() * (max - min + 1));
   const t = random();
@@ -490,12 +494,11 @@ function setLocked(ids, locked) {
  * button. A randomize button with nothing left to change is disabled.
  */
 function syncLocks() {
-  const free = (spec) => !state.locked.has(spec.id);
-  for (const { spec, mark } of state.ui.values()) mark.hidden = free(spec);
+  for (const { spec, mark } of state.ui.values()) mark.hidden = !state.locked.has(spec.id);
   for (const [group, button] of state.groupButtons) {
-    button.disabled = !state.specs.some((s) => s.group === group && s.kind !== 'seed' && free(s));
+    button.disabled = !state.specs.some((s) => s.group === group && s.kind !== 'seed' && randomizes(s));
   }
-  els.randomizeAll.disabled = !state.specs.some(free);
+  els.randomizeAll.disabled = !state.specs.some(randomizes);
 
   const count = state.locked.size;
   els.lockCount.hidden = count === 0;
@@ -946,6 +949,10 @@ function formatNumber(spec, v) {
     case 'st':
     case 'st/s':
       return `${v > 0 ? '+' : ''}${v.toFixed(1)} ${spec.unit}`;
+    case 'oct':
+      return `${v > 0 ? '+' : ''}${v.toFixed(2)} oct`;
+    case 'dB':
+      return `${v.toFixed(1)} dB`;
     case 's':
       return `${v.toFixed(1)} s`;
     default:
