@@ -75,6 +75,8 @@ define_params! {
         "Width of the pane or object that breaks.";
     thickness: "Thickness", "Glass", [0.8, 12.0], 4.0, 0.0, Log, "mm", random [1.0, 10.0] neutral 0.0,
         "Glass thickness. Thicker glass rings higher and longer.";
+    scale: "World scale", "Glass", [0.2, 40.0], 1.0, 0.0, Log, "×", random [0.25, 8.0] neutral 0.5,
+        "Scales every length at once, like filming a miniature or a giant: pitch drops in proportion, the glass rings longer, and falls and bounces take longer with the square root.";
     debris: "Debris", "Glass", [0.0, 1.0], 0.5, 0.0, Linear, "", random [0.15, 0.9] neutral 0.0,
         "How much of the glass turns into small shards and grit.";
     ring: "Ring", "Glass", [0.2, 6.0], 1.0, 0.0, Log, "×", random [0.5, 3.0] neutral 0.0,

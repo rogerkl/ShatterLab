@@ -349,9 +349,14 @@ impl Engine {
 pub fn render(params: &Params, sample_rate: f32) -> Render {
     let p = params.clone().sanitized();
     let sr = sample_rate.clamp(8_000.0, 192_000.0);
-    let e = Engine { seed: p.seed as u64, pitch: 2f32.powf(p.pitch / 12.0), nyquist: 0.45 * sr, sr, p };
+    // World scale: the same break, every length times `world`. Frequencies fall in proportion,
+    // rings and contacts last longer in proportion, and anything gravity times (falls and
+    // bounces) takes longer with the square root.
+    let world = p.scale;
+    let e = Engine { seed: p.seed as u64, pitch: 2f32.powf(p.pitch / 12.0) / world, nyquist: 0.45 * sr, sr, p };
     let p = &e.p;
     let k = p.time_scale;
+    let world_time = world.sqrt();
 
     // --- Fragments -------------------------------------------------------------------------
     let mut frags: Vec<Fragment> = fragment_sizes(p, e.seed)
@@ -457,11 +462,13 @@ pub fn render(params: &Params, sample_rate: f32) -> Render {
 
     // --- Timeline --------------------------------------------------------------------------
     let swell_duration = if p.swell > 0.0 { 0.4 + 2.6 * p.swell } else { 0.0 };
-    let pre_roll = 0.02 + (crack_duration * k.sqrt()).max(swell_duration);
+    // At most 20 s of build-up, so the break itself always fits (the earliest crackles of a
+    // slowed-down giant are left out).
+    let pre_roll = 0.02 + (crack_duration * k.sqrt() * world_time).min(20.0).max(swell_duration);
     let max_frames = (MAX_SECONDS * sr) as usize;
     let impact_at = (pre_roll * sr) as usize;
     let to_sample = |t: f32| -> Option<usize> {
-        let scaled = if t < 0.0 { t * k.sqrt() } else { t * k };
+        let scaled = if t < 0.0 { t * k.sqrt() } else { t * k } * world_time;
         let n = impact_at as f64 + scaled as f64 * sr as f64;
         (n >= 0.0 && n < max_frames as f64).then_some(n as usize)
     };
@@ -469,7 +476,7 @@ pub fn render(params: &Params, sample_rate: f32) -> Render {
     let mut left = vec![0.0f32; max_frames];
     let mut right = vec![0.0f32; max_frames];
     let crack_len = if crack_duration > 0.0 {
-        (impact_at + ((2.0 * p.ring * k).min(10.0) * sr) as usize).min(max_frames)
+        (impact_at + ((2.0 * p.ring * k * world).min(10.0) * sr) as usize).min(max_frames)
     } else {
         0
     };
@@ -479,7 +486,7 @@ pub fn render(params: &Params, sample_rate: f32) -> Render {
     let mut end_crack = 0;
 
     // --- Clicks, and the resonator work they trigger -----------------------------------------
-    let click_stretch = k.sqrt();
+    let click_stretch = k.sqrt() * world;
     let mut jobs = Vec::new();
     for ev in &events {
         let Some(start) = to_sample(ev.t) else { continue };
@@ -506,7 +513,7 @@ pub fn render(params: &Params, sample_rate: f32) -> Render {
                 if f.weight[lane] > 0.0 {
                     // Where the shard is hit changes which modes speak.
                     job.amps[lane] = amp * f.weight[lane] * contact(f.phys[lane], ev.fc) * r.range(0.25, 1.0);
-                    job.t60[lane] = (f.t60[lane] * p.ring * ev.damp * k).min(MAX_T60);
+                    job.t60[lane] = (f.t60[lane] * p.ring * ev.damp * k * world).min(MAX_T60);
                 }
             }
             jobs.push(job);
@@ -529,7 +536,7 @@ pub fn render(params: &Params, sample_rate: f32) -> Render {
 
     // --- The blow itself: a broadband burst and a low thump ---------------------------------
     let mut r = Rng::stream(e.seed, S_NOISE, 0);
-    let stretch = k.powf(0.7);
+    let stretch = k.powf(0.7) * world;
     let center = Out { start: impact_at, gl: std::f32::consts::FRAC_1_SQRT_2, gr: std::f32::consts::FRAC_1_SQRT_2 };
     let crash = Burst {
         amp: 0.6 * (0.3 + p.impact),
@@ -614,7 +621,9 @@ pub fn render(params: &Params, sample_rate: f32) -> Render {
     }
     left.truncate(len);
     right.truncate(len);
-    let fade = ((0.02 * sr) as usize).min(len);
+    // The fade never reaches the loudest moment, which a very short sound has near its end.
+    let peak_at = left.iter().zip(&right).rposition(|(l, r)| l.abs().max(r.abs()) >= peak).unwrap_or(0);
+    let fade = ((0.02 * sr) as usize).min(len).min(len.saturating_sub(peak_at + 1));
     for (i, (l, r)) in left.iter_mut().zip(right.iter_mut()).enumerate() {
         let tail = len - i;
         let g = if tail < fade { gain * tail as f32 / fade as f32 } else { gain };

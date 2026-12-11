@@ -5,7 +5,7 @@ use crate::param::{Kind, ParamSpec, Random, sanitize};
 use crate::tuning::{self, NOTE_NAMES, SCALE_NAMES};
 
 /// Index of the seed in [`PARAMS`]; the synthesis parameters come before it.
-pub const SEED: usize = 26;
+pub const SEED: usize = 27;
 
 const OBJECT: &str = "Object & material";
 const IMPACT: &str = "Impact & fracture";
@@ -20,6 +20,9 @@ pub const PARAMS: &[ParamSpec] = &[
         .bands(&[(0.16, "Tiny"), (0.36, "Medium"), (0.58, "Window"), (0.80, "Giant"), (1.0, "Colossal")]),
     ParamSpec::new("thickness", "Thickness", OBJECT, [0.0, 1.0], 0.46, "", Random::range(0.0, 1.0),
         "From a wafer-thin bulb to a heavy glass slab."),
+    ParamSpec::new("scale", "World scale", OBJECT, [0.2, 40.0], 1.0, "×", Random::range(0.25, 8.0).neutral(0.5),
+        "Scales every length at once, like filming a miniature or a giant: pitch drops in proportion, the glass rings longer, and falls and bounces take longer with the square root.")
+        .log(),
     ParamSpec::new("material", "Material", OBJECT, [0.0, 1.0], 0.0, "", Random::range(0.0, 1.0),
         "Glass, crystal, ice or ceramic: changes pitch, ring and damping.")
         .bands(&[(0.16, "Soda glass"), (0.48, "Lead crystal"), (0.80, "Brittle ice"), (1.0, "Ceramic")]),
@@ -74,7 +77,7 @@ pub const PARAMS: &[ParamSpec] = &[
     ParamSpec::new("stereo_width", "Stereo width", SPACE, [0.0, 1.0], 0.82, "", Random::range(0.35, 1.0),
         "From mono to a wide scatter of shards."),
     ParamSpec::new("max_duration", "Duration cap", SPACE, [0.5, 12.0], 4.2, "s", Random::range(1.8, 9.5).per("time_scale", 2.2),
-        "Longest the sound may last; silence at the end is trimmed. Slow motion needs more.")
+        "Longest the sound may last; silence at the end is trimmed. Slow motion and a large world scale need more.")
         .step(0.1),
     ParamSpec::new("temper_uniformity", "Tempered pebbles", OBJECT, [0.0, 1.0], 0.06, "", Random::range(0.0, 1.0).neutral(0.3),
         "From jagged plate shards to the uniform pebbles of tempered glass."),
@@ -84,40 +87,41 @@ pub const PARAMS: &[ParamSpec] = &[
 #[derive(Clone, Copy, Debug)]
 pub struct GlassParams {
     // Object & Material
-    pub size: f32,              // [0] 0.0 (tiny wine glass) .. 1.0 (colossal monolith)
-    pub thickness: f32,         // [1] 0.0 (wafer-thin) .. 1.0 (heavy plate/crystal)
-    pub material: f32,          // [2] 0.0=Glass, 0.33=Crystal, 0.66=Ice, 1.0=Ceramic/Quartz
-    pub shard_count: f32,       // [3] 12.0 .. 350.0
+    pub size: f32,              // 0.0 (tiny wine glass) .. 1.0 (colossal monolith)
+    pub thickness: f32,         // 0.0 (wafer-thin) .. 1.0 (heavy plate/crystal)
+    pub world: f32,             // 0.2 .. 40: every length times this
+    pub material: f32,          // 0.0=Glass, 0.33=Crystal, 0.66=Ice, 1.0=Ceramic/Quartz
+    pub shard_count: f32,       // 12.0 .. 350.0
 
     // Impact & Fracture
-    pub intensity: f32,         // [4] 0.0 .. 1.0
-    pub striker_hardness: f32,  // [5] 0.0 (blunt/soft) .. 1.0 (steel/bullet)
-    pub pre_crack_stress: f32,  // [6] 0.0 (instant) .. 1.0 (dramatic tension creaks before shatter)
-    pub cascade_spread: f32,    // [7] 0.0 (instant burst) .. 1.0 (long falling avalanche)
+    pub intensity: f32,         // 0.0 .. 1.0
+    pub striker_hardness: f32,  // 0.0 (blunt/soft) .. 1.0 (steel/bullet)
+    pub pre_crack_stress: f32,  // 0.0 (instant) .. 1.0 (dramatic tension creaks before shatter)
+    pub cascade_spread: f32,    // 0.0 (instant burst) .. 1.0 (long falling avalanche)
 
     // Physics & Time
-    pub time_scale: f32,        // [8] 0.12 (8x slow-mo) .. 2.5 (fast)
-    pub pitch_coupling: f32,    // [9] 0.0 (no drop) .. 3.0 (extreme sub-bass & slow-mo pitch drop)
-    pub gravity: f32,           // [10] 0.02 (near zero-G) .. 2.5 (heavy)
-    pub drop_height: f32,       // [11] 0.05 (floor) .. 1.0 (multi-story)
-    pub surface_hardness: f32,  // [12] 0.0 (carpet) .. 1.0 (concrete/tile)
+    pub time_scale: f32,        // 0.12 (8x slow-mo) .. 2.5 (fast)
+    pub pitch_coupling: f32,    // 0.0 (no drop) .. 3.0 (extreme sub-bass & slow-mo pitch drop)
+    pub gravity: f32,           // 0.02 (near zero-G) .. 2.5 (heavy)
+    pub drop_height: f32,       // 0.05 (floor) .. 1.0 (multi-story)
+    pub surface_hardness: f32,  // 0.0 (carpet) .. 1.0 (concrete/tile)
 
     // Creative & Tone
     pub harmonicity: f32,       // 0.0 (inharmonic glass) .. 1.0 (harmonic overtones)
     pub tune: f32,              // 0.0 .. 1.0: pull toward the chord or scale
     pub chord: f32,             // index into tuning::SCALES
     pub root: f32,              // semitones above C
-    pub decay_scale: f32,       // [14] 0.2 .. 4.0 (T60 modal multiplier)
-    pub shimmer: f32,           // [15] 0.0 .. 1.0 (octave/fifth feedback shimmer)
-    pub brightness: f32,        // [16] 0.0 .. 1.0 (0.5 = neutral)
-    pub reverse: f32,           // [17] >= 0.5 reverses final audio
+    pub decay_scale: f32,       // 0.2 .. 4.0 (T60 modal multiplier)
+    pub shimmer: f32,           // 0.0 .. 1.0 (octave/fifth feedback shimmer)
+    pub brightness: f32,        // 0.0 .. 1.0 (0.5 = neutral)
+    pub reverse: f32,           // >= 0.5 reverses final audio
 
     // Space & Structure
-    pub room_size: f32,         // [18] 0.0 (dry) .. 1.0 (cathedral/canyon)
-    pub reverb_wet: f32,        // [19] 0.0 .. 1.0
-    pub stereo_width: f32,      // [20] 0.0 .. 1.0
-    pub max_duration: f32,      // [21] 0.5 .. 12.0 seconds
-    pub temper_uniformity: f32, // [22] 0.0 (jagged plate) .. 1.0 (uniform tempered pebbles)
+    pub room_size: f32,         // 0.0 (dry) .. 1.0 (cathedral/canyon)
+    pub reverb_wet: f32,        // 0.0 .. 1.0
+    pub stereo_width: f32,      // 0.0 .. 1.0
+    pub max_duration: f32,      // 0.5 .. 12.0 seconds
+    pub temper_uniformity: f32, // 0.0 (jagged plate) .. 1.0 (uniform tempered pebbles)
 }
 
 impl Default for GlassParams {
@@ -135,6 +139,7 @@ impl GlassParams {
         Self {
             size: g("size"),
             thickness: g("thickness"),
+            world: g("scale"),
             material: g("material"),
             shard_count: g("shard_count"),
             intensity: g("intensity"),
@@ -167,6 +172,7 @@ impl GlassParams {
         Self {
             size: self.size.clamp(0.0, 1.0),
             thickness: self.thickness.clamp(0.0, 1.0),
+            world: self.world.clamp(0.2, 40.0),
             material: self.material.clamp(0.0, 1.0),
             shard_count: self.shard_count.clamp(12.0, 350.0),
             intensity: self.intensity.clamp(0.05, 1.0),
@@ -232,12 +238,21 @@ impl GlassParams {
             0.86 - 0.14 * ((self.material - 0.66) / 0.34)
         };
         let drop = self.pitch_drop_factor();
-        (size_scale * thick_scale * mat_scale * drop).clamp(0.012, 2.8)
+        (size_scale * thick_scale * mat_scale * drop).clamp(0.012, 2.8) / self.world
     }
 
     /// Effective time stretch factor: > 1.0 means slower motion.
     pub fn time_stretch(&self) -> f32 {
-        1.0 / self.time_scale.max(0.12)
+        1.0 / self.time_scale.max(0.12) * self.world.sqrt()
+    }
+
+    /// World scale: frequencies fall in proportion to it (in [`Self::global_pitch_factor`]),
+    /// times stretch with its square root (in [`Self::time_stretch`]), and rings last longer
+    /// in proportion. A shard's ring already lengthens as the 0.38th power of its falling
+    /// pitch, so the decay takes the rest.
+    pub fn world_scaled(mut self) -> Self {
+        self.decay_scale *= self.world.powf(0.62);
+        self
     }
 
     /// Material-dependent Q multiplier & damping multiplier.

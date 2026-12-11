@@ -46,8 +46,9 @@ Then publish a release with a tag such as `v0.1.0`.
 Each engine was moved here from its own project without changes to its sound. The same
 settings and seed give the same samples as the original, bit for bit; this was checked for
 every preset and for random settings. Fable is its second version, which replaced the first.
-Since then all three can tune to the same chords and scales; untuned sounds are unchanged, and
-sounds tuned to an engine's original scale moved by less than a thousandth of a cent.
+Since then all three engines have gained world scale, harmonicity and the same chords and
+scales. With those at their defaults Opus and Neon sound exactly as before, and sounds tuned
+to an engine's original scale moved by less than a thousandth of a cent.
 
 ## Layout
 
@@ -104,6 +105,10 @@ a switch, a set of named options, or the seed.
   other variations and strike times. The mix is turned down to the peak of its loudest impact.
   A long mix stops early when you change something, so the controls stay quick. The link then
   also holds the impacts, window, mix, amount and locks.
+- **World scale** makes everything bigger or smaller at once, in every engine, like filming a
+  miniature or a giant: pitch falls in proportion to the scale, the glass rings longer, and
+  falls and bounces take longer with its square root. (Neon's duration cap may need raising for
+  giants.)
 - **Harmonicity** moves the overtones of every piece from the irregular pattern of a glass
   plate towards a harmonic series, as in a string or a pipe, in every engine.
 - **Tuning amount**, **Chord or scale** and **Root note** pull the glass towards notes, in

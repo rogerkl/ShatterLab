@@ -55,7 +55,7 @@ fn synthesize(params: &GlassParams, seed: u64, sample_rate: f32) -> StereoBuffer
 /// Renders values in [`PARAMS`] order.
 pub fn render(values: &[f32], sample_rate: f32) -> crate::Render {
     let values = crate::param::sanitize(PARAMS, values);
-    let p = GlassParams::from_slice(&values[..params::SEED]);
+    let p = GlassParams::from_slice(&values[..params::SEED]).world_scaled();
     let buf = synthesize(&p, values[params::SEED] as u64, sample_rate);
     crate::Render {
         stats: crate::Stats {

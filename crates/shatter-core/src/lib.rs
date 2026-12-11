@@ -114,6 +114,40 @@ mod tests {
         }
     }
 
+    /// Zero crossings per second: a rough measure of how high a sound is.
+    fn crossings(r: &Render) -> f32 {
+        let n = r.left.windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+        n as f32 / r.stats.duration
+    }
+
+    /// Where half the energy has gone, in seconds.
+    fn half_energy(r: &Render) -> f32 {
+        let total: f64 = r.left.iter().map(|x| (x * x) as f64).sum();
+        let mut acc = 0.0;
+        let i = r.left.iter().position(|x| {
+            acc += (x * x) as f64;
+            acc >= 0.5 * total
+        });
+        i.unwrap_or(0) as f32 / r.sample_rate
+    }
+
+    #[test]
+    fn world_scale_makes_giants_lower_and_slower() {
+        for e in ENGINES {
+            let at = |world: f32| {
+                let mut v = e.defaults();
+                v[e.params.iter().position(|p| p.id == "scale").expect(e.id)] = world;
+                e.render(&v, 48_000.0)
+            };
+            let (small, normal, giant) = (at(0.5), at(1.0), at(4.0));
+            let (zs, zn, zg) = (crossings(&small), crossings(&normal), crossings(&giant));
+            let (hs, hn, hg) = (half_energy(&small), half_energy(&normal), half_energy(&giant));
+            println!("{}: crossings/s {zs:.0} {zn:.0} {zg:.0}, half energy at {hs:.3} {hn:.3} {hg:.3} s", e.id);
+            assert!(zs > zn && zn > 1.3 * zg, "{}: higher when small, lower when large", e.id);
+            assert!(hs < hn && hn < hg, "{}: quicker when small, slower when large", e.id);
+        }
+    }
+
     #[test]
     fn ids_are_unique() {
         for (i, e) in ENGINES.iter().enumerate() {
