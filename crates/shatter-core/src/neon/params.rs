@@ -2,9 +2,10 @@
 //! table (same order, plus the seed) the page builds its controls from.
 
 use crate::param::{Kind, ParamSpec, Random, sanitize};
+use crate::tuning::{self, NOTE_NAMES, SCALE_NAMES};
 
 /// Index of the seed in [`PARAMS`]; the synthesis parameters come before it.
-pub const SEED: usize = 23;
+pub const SEED: usize = 26;
 
 const OBJECT: &str = "Object & material";
 const IMPACT: &str = "Impact & fracture";
@@ -47,7 +48,15 @@ pub const PARAMS: &[ParamSpec] = &[
         "What the shards land on: carpet damps them, concrete and tile let them bounce.")
         .bands(&[(0.25, "Carpet"), (0.62, "Wood"), (1.0, "Concrete")]),
     ParamSpec::new("harmonicity", "Harmonicity", TONE, [0.0, 1.0], 0.0, "", Random::range(0.0, 1.0).neutral(0.4),
-        "From realistic, inharmonic glass to tuned crystal chords."),
+        "Moves each shard's overtones from the irregular pattern of glass towards harmonic ones."),
+    ParamSpec::new("tune", "Tuning amount", TONE, [0.0, 1.0], 0.0, "", Random::range(0.3, 1.0).neutral(0.6),
+        "Pulls each shard's pitch towards the nearest note of the chord or scale. Harmonicity decides how far its overtones follow."),
+    ParamSpec::new("chord", "Chord or scale", TONE, [0.0, tuning::LAST_SCALE], tuning::MAJOR_HEXATONIC, "", Random::range(0.0, tuning::LAST_SCALE),
+        "Notes the tuning amount pulls towards: a chord, a scale, or a scale from Java, Japan, Okinawa, the Arab world or India. Slendro, pelog and the maqams lie between the keys of a piano.")
+        .kind(Kind::Choice(SCALE_NAMES)),
+    ParamSpec::new("root", "Root note", TONE, [0.0, 11.0], tuning::D, "", Random::range(0.0, 11.0),
+        "Root of the chord or scale.")
+        .kind(Kind::Choice(NOTE_NAMES)),
     ParamSpec::new("decay_scale", "Modal decay", TONE, [0.2, 4.0], 0.95, "×", Random::range(0.35, 3.4),
         "Ring time of every shard: short dry tinks to singing crystal clouds.")
         .log(),
@@ -94,7 +103,10 @@ pub struct GlassParams {
     pub surface_hardness: f32,  // [12] 0.0 (carpet) .. 1.0 (concrete/tile)
 
     // Creative & Tone
-    pub harmonicity: f32,       // [13] 0.0 (inharmonic glass) .. 1.0 (crystalline chords)
+    pub harmonicity: f32,       // 0.0 (inharmonic glass) .. 1.0 (harmonic overtones)
+    pub tune: f32,              // 0.0 .. 1.0: pull toward the chord or scale
+    pub chord: f32,             // index into tuning::SCALES
+    pub root: f32,              // semitones above C
     pub decay_scale: f32,       // [14] 0.2 .. 4.0 (T60 modal multiplier)
     pub shimmer: f32,           // [15] 0.0 .. 1.0 (octave/fifth feedback shimmer)
     pub brightness: f32,        // [16] 0.0 .. 1.0 (0.5 = neutral)
@@ -119,30 +131,34 @@ impl GlassParams {
     /// them). Missing values take their defaults; everything is clamped to its range.
     pub fn from_slice(s: &[f32]) -> Self {
         let v = sanitize(PARAMS, s);
+        let g = |id: &str| v[PARAMS.iter().position(|p| p.id == id).expect("unknown parameter id")];
         Self {
-            size: v[0],
-            thickness: v[1],
-            material: v[2],
-            shard_count: v[3],
-            intensity: v[4],
-            striker_hardness: v[5],
-            pre_crack_stress: v[6],
-            cascade_spread: v[7],
-            time_scale: v[8],
-            pitch_coupling: v[9],
-            gravity: v[10],
-            drop_height: v[11],
-            surface_hardness: v[12],
-            harmonicity: v[13],
-            decay_scale: v[14],
-            shimmer: v[15],
-            brightness: v[16],
-            reverse: v[17],
-            room_size: v[18],
-            reverb_wet: v[19],
-            stereo_width: v[20],
-            max_duration: v[21],
-            temper_uniformity: v[22],
+            size: g("size"),
+            thickness: g("thickness"),
+            material: g("material"),
+            shard_count: g("shard_count"),
+            intensity: g("intensity"),
+            striker_hardness: g("striker_hardness"),
+            pre_crack_stress: g("pre_crack_stress"),
+            cascade_spread: g("cascade_spread"),
+            time_scale: g("time_scale"),
+            pitch_coupling: g("pitch_coupling"),
+            gravity: g("gravity"),
+            drop_height: g("drop_height"),
+            surface_hardness: g("surface_hardness"),
+            harmonicity: g("harmonicity"),
+            tune: g("tune"),
+            chord: g("chord"),
+            root: g("root"),
+            decay_scale: g("decay_scale"),
+            shimmer: g("shimmer"),
+            brightness: g("brightness"),
+            reverse: g("reverse"),
+            room_size: g("room_size"),
+            reverb_wet: g("reverb_wet"),
+            stereo_width: g("stereo_width"),
+            max_duration: g("max_duration"),
+            temper_uniformity: g("temper_uniformity"),
         }
         .sanitized()
     }
@@ -163,6 +179,9 @@ impl GlassParams {
             drop_height: self.drop_height.clamp(0.05, 1.0),
             surface_hardness: self.surface_hardness.clamp(0.0, 1.0),
             harmonicity: self.harmonicity.clamp(0.0, 1.0),
+            tune: self.tune.clamp(0.0, 1.0),
+            chord: self.chord.clamp(0.0, tuning::LAST_SCALE).round(),
+            root: self.root.clamp(0.0, 11.0).round(),
             decay_scale: self.decay_scale.clamp(0.2, 4.0),
             shimmer: self.shimmer.clamp(0.0, 1.0),
             brightness: self.brightness.clamp(0.0, 1.0),

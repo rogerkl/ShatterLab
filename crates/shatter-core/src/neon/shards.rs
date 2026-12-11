@@ -7,6 +7,7 @@
 use super::dsp::{pan_gains, Biquad, StereoBuffer};
 use super::params::GlassParams;
 use super::rng::Rng;
+use crate::tuning;
 
 const MODES_PER_SHARD: usize = 6;
 
@@ -19,32 +20,13 @@ struct Shard {
     pan_vel: f32,
 }
 
-/// Gently quantizes frequency toward a luminous D-Lydian/Maj9 pentatonic lattice when harmonicity > 0.35.
-fn apply_harmonic_quantize(freq: f32, harmonicity: f32) -> f32 {
-    if harmonicity <= 0.30 || freq < 35.0 {
+/// Pulls a shard's pitch toward the chord or scale. (Neon's original tuning was a D major
+/// hexatonic lattice, now the default, reached by Harmonicity above 30%.)
+fn tune(freq: f32, p: &GlassParams) -> f32 {
+    if p.tune <= 0.0 || freq < 35.0 {
         return freq;
     }
-    // Semitones relative to D (MIDI note % 12: D=2, E=4, F#=6, A=9, B=11, C#=1)
-    const SCALE: [f32; 6] = [1.0, 2.0, 4.0, 6.0, 9.0, 11.0];
-    let midi = 69.0 + 12.0 * (freq / 440.0).log2();
-    let octave = (midi / 12.0).floor();
-
-    let mut best_midi = midi;
-    let mut best_dist = 999.0f32;
-    for oct_off in -1..=1 {
-        for &s in &SCALE {
-            let cand = (octave + oct_off as f32) * 12.0 + s;
-            let d = (cand - midi).abs();
-            if d < best_dist {
-                best_dist = d;
-                best_midi = cand;
-            }
-        }
-    }
-    let target_f = 440.0 * 2.0f32.powf((best_midi - 69.0) / 12.0);
-    let blend = ((harmonicity - 0.30) / 0.65).clamp(0.0, 1.0);
-    let smooth = blend * blend * (3.0 - 2.0 * blend);
-    freq * (target_f / freq).powf(smooth)
+    tuning::tune(freq, p.tune, p.chord as usize, p.root)
 }
 
 fn spawn_shard(p: &GlassParams, rng: &mut Rng, global_pitch: f32, q_mat: f32) -> Shard {
@@ -65,7 +47,7 @@ fn spawn_shard(p: &GlassParams, rng: &mut Rng, global_pitch: f32, q_mat: f32) ->
         global_pitch
     };
     let raw_f1 = (1450.0 / rel_size.powf(0.88)) * shard_pitch * rng.range(0.86, 1.15);
-    let f1 = apply_harmonic_quantize(raw_f1, p.harmonicity).clamp(24.0, 16000.0);
+    let f1 = tune(raw_f1, p).clamp(24.0, 16000.0);
 
     // Calibrated inharmonic glass ratios vs. pure harmonic/crystalline ratios
     let inharm_base = [1.0f32, 1.51, 2.22, 3.09, 4.28, 5.65];

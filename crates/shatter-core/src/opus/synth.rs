@@ -22,6 +22,7 @@
 use super::dsp::{self, contact, one_pole_coef};
 use super::params::Params;
 use super::rng::Rng;
+use crate::tuning;
 use std::f32::consts::{PI, TAU};
 
 /// Resonant modes per shard.
@@ -179,7 +180,7 @@ impl Engine {
 
     fn rendered_freq(&self, phys: f32) -> f32 {
         let f = phys * self.pitch;
-        if self.p.tune > 0.0 { tune(f, self.p.tune) } else { f }
+        if self.p.tune > 0.0 { tuning::tune(f, self.p.tune, self.p.chord as usize, self.p.root) } else { f }
     }
 
     /// A shard of the given size (m) at stereo position `x`, with its modes.
@@ -656,17 +657,6 @@ fn fragment_sizes(p: &Params, seed: u64) -> Vec<f32> {
     sizes
 }
 
-/// Pulls a frequency toward A minor pentatonic by `amount` (0..1).
-fn tune(freq: f32, amount: f32) -> f32 {
-    const SCALE: [f32; 6] = [0.0, 3.0, 5.0, 7.0, 10.0, 12.0];
-    let semis = 12.0 * (freq / 440.0).log2();
-    let octave = (semis / 12.0).floor();
-    let within = semis - octave * 12.0;
-    let nearest = SCALE.iter().copied().min_by(|a, b| (a - within).abs().total_cmp(&(b - within).abs())).unwrap_or(0.0);
-    let snapped = octave * 12.0 + nearest;
-    440.0 * 2f32.powf((semis + (snapped - semis) * amount) / 12.0)
-}
-
 /// Samples a resonator bank keeps ringing above `threshold` (all lanes run in lockstep).
 fn job_len(amps: &[f32; LANES], t60: &[f32; LANES], threshold: f32, sr: f32) -> usize {
     (0..LANES)
@@ -950,14 +940,5 @@ mod tests {
     fn small_thick_objects_still_ring() {
         let p = Params { size: 0.05, thickness: 8.0, impact: 1.0, ..Params::default() };
         assert!(render(&p, SR).stats.resonant > 0);
-    }
-
-    #[test]
-    fn tuning_snaps_to_scale() {
-        assert!((tune(440.0, 1.0) - 440.0).abs() < 0.01);
-        assert!((tune(450.0, 1.0) - 440.0).abs() < 0.01);
-        let c = 440.0 * 2f32.powf(3.0 / 12.0);
-        assert!((tune(c * 1.01, 1.0) - c).abs() < 0.05);
-        assert!((tune(450.0, 0.0) - 450.0).abs() < 0.01);
     }
 }

@@ -37,41 +37,9 @@ pub struct RenderStats {
     pub modes: u32,
 }
 
-const CHORDS: [&[f32]; 9] = [
-    &[0.0],
-    &[0.0, 7.0],
-    &[0.0, 4.0, 7.0],
-    &[0.0, 3.0, 7.0],
-    &[0.0, 2.0, 4.0, 7.0, 11.0],
-    &[0.0, 2.0, 3.0, 7.0, 10.0],
-    &[0.0, 2.0, 4.0, 7.0, 9.0],
-    &[0.0, 2.0, 4.0, 6.0, 8.0, 10.0],
-    &[0.0, 3.0, 6.0, 9.0],
-];
-
-/// Pull a frequency towards the nearest note of the chosen chord.
+/// Pull a frequency towards the nearest note of the chosen chord or scale.
 fn tune_freq(f: f32, cfg: &Cfg) -> f32 {
-    let target = if cfg.chord >= CHORDS.len() {
-        // Harmonic series on a low root.
-        let f0 = 32.703 * 2f32.powf(cfg.root / 12.0);
-        (f / f0).round().max(1.0) * f0
-    } else {
-        let fr = 16.3516 * 2f32.powf(cfg.root / 12.0);
-        let st = 12.0 * (f / fr).log2();
-        let oct = (st / 12.0).floor();
-        let within = st - 12.0 * oct;
-        let mut best = 12.0;
-        let mut dist = 12.0 - within;
-        for &d in CHORDS[cfg.chord] {
-            let dd = (d - within).abs();
-            if dd < dist {
-                dist = dd;
-                best = d;
-            }
-        }
-        fr * 2f32.powf((oct * 12.0 + best) / 12.0)
-    };
-    f * (target / f).powf(cfg.tune)
+    crate::tuning::tune(f, cfg.tune, cfg.chord, cfg.root)
 }
 
 /// Rendered frequency of a mode, after slow motion, harmonicity and tuning.

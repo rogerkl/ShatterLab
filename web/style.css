@@ -473,8 +473,21 @@ fieldset.group {
     grid-column: 1 / -1;
   }
 
+  /* A long list of options: a drop-down. */
+  select.choice {
+    display: block;
+    width: 100%;
+    margin-block: 0.35rem 0.25rem;
+    font: inherit;
+    color: var(--text);
+    background: var(--panel-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 0.35rem 0.6rem;
+  }
+
   /* Named options: one segment each, sharing the width. */
-  .choice {
+  div.choice {
     display: flex;
     flex-wrap: wrap;
     margin-block: 0.35rem 0.25rem;

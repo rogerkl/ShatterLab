@@ -4,6 +4,7 @@
 //! The model's parameters come first, in the order of [`id`]; the seed is last.
 
 use crate::param::{Kind, ParamSpec, Random, sanitize};
+use crate::tuning::{self, NOTE_NAMES, SCALE_NAMES};
 use core::ops::{Index, IndexMut};
 
 pub mod id {
@@ -51,20 +52,6 @@ pub const N: usize = id::SEED;
 
 pub const MATERIAL_NAMES: &[&str] = &["Window pane", "Tempered", "Laminated", "Bottle", "Wine glass", "Light bulb"];
 pub const FLOOR_NAMES: &[&str] = &["Concrete", "Tile", "Wood", "Carpet"];
-pub const CHORD_NAMES: &[&str] = &[
-    "Octaves",
-    "Fifths",
-    "Major",
-    "Minor",
-    "Major 9",
-    "Minor 9",
-    "Pentatonic",
-    "Whole tone",
-    "Diminished",
-    "Harmonic series",
-];
-pub const NOTE_NAMES: &[&str] = &["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-
 const OBJECT: &str = "Object";
 const IMPACT: &str = "Impact";
 const DEBRIS: &str = "Debris";
@@ -130,12 +117,12 @@ pub const PARAMS: &[ParamSpec] = &[
     ParamSpec::new("harmonic", "Harmonicity", TONE, [0.0, 1.0], 0.0, "", Random::range(0.2, 1.0).neutral(0.65),
         "Morphs each piece's overtones from the irregular pattern of a glass plate towards a musical harmonic series."),
     ParamSpec::new("tune", "Tuning amount", TONE, [0.0, 1.0], 0.0, "", Random::range(0.3, 1.0).neutral(0.65),
-        "Pulls every partial towards the nearest note of the chosen chord."),
-    ParamSpec::new("chord", "Chord", TONE, [0.0, 9.0], 5.0, "", Random::range(0.0, 9.0),
-        "Notes used by the tuning amount.")
-        .kind(Kind::Choice(CHORD_NAMES)),
-    ParamSpec::new("root", "Root note", TONE, [0.0, 11.0], 2.0, "", Random::range(0.0, 11.0),
-        "Root of the chord.")
+        "Pulls every partial towards the nearest note of the chosen chord or scale."),
+    ParamSpec::new("chord", "Chord or scale", TONE, [0.0, tuning::LAST_SCALE], tuning::MINOR_9, "", Random::range(0.0, tuning::LAST_SCALE),
+        "Notes the tuning amount pulls towards: a chord, a scale, or a scale from Java, Japan, Okinawa, the Arab world or India. Slendro, pelog and the maqams lie between the keys of a piano.")
+        .kind(Kind::Choice(SCALE_NAMES)),
+    ParamSpec::new("root", "Root note", TONE, [0.0, 11.0], tuning::D, "", Random::range(0.0, 11.0),
+        "Root of the chord or scale.")
         .kind(Kind::Choice(NOTE_NAMES)),
     ParamSpec::new("bend", "Strike bend", TONE, [-1.0, 1.0], 0.0, "oct", Random::range(-0.6, 0.6).neutral(0.75),
         "Each strike starts this far above (or below) its pitch and glides home."),

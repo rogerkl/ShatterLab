@@ -46,6 +46,8 @@ Then publish a release with a tag such as `v0.1.0`.
 Each engine was moved here from its own project without changes to its sound. The same
 settings and seed give the same samples as the original, bit for bit; this was checked for
 every preset and for random settings. Fable is its second version, which replaced the first.
+Since then all three can tune to the same chords and scales; untuned sounds are unchanged, and
+sounds tuned to an engine's original scale moved by less than a thousandth of a cent.
 
 ## Layout
 
@@ -55,6 +57,7 @@ every preset and for random settings. Fable is its second version, which replace
 | `crates/shatter-core/src/param.rs` | Parameter and preset descriptions shared by all engines. The page builds every control, preset button and randomize range from these. |
 | `crates/shatter-core/src/analysis.rs` | Spectrograms, for renders and for recordings to compare with. |
 | `crates/shatter-core/src/mix.rs` | Mixes several renders, each at its own time, into a multi-impact sound. |
+| `crates/shatter-core/src/tuning.rs` | The chords and scales every engine can tune to. |
 | `crates/shatter-core/src/{opus,neon,fable}/` | The engines, one module each, with their own parameters, presets, random generator, filters and reverb. |
 | `crates/shatter-wasm` | C-ABI WebAssembly exports: metadata, render, mix and spectrogram. |
 | `web/` | The page: `app.js` (UI), `engine-worker.js` (runs the WASM off the main thread), `style.css`. |
@@ -101,6 +104,11 @@ a switch, a set of named options, or the seed.
   other variations and strike times. The mix is turned down to the peak of its loudest impact.
   A long mix stops early when you change something, so the controls stay quick. The link then
   also holds the impacts, window, mix, amount and locks.
+- **Tuning amount**, **Chord or scale** and **Root note** pull the glass towards notes, in
+  every engine. Besides chords and Western scales the list has slendro and pelog from Java,
+  Japanese and Okinawan scales, Arabic maqams and Indian ragas; slendro, pelog and the maqams
+  lie between the keys of a piano. Each engine starts on its original tuning: Opus on A minor
+  pentatonic, Neon on D major hexatonic and Fable on D minor 9.
 - **Click the spectrogram or waveform** to play from that point. **Space** plays and stops.
 - **Compare with a recording…** shows a recording's spectrogram on the same time axis.
 - The URL holds the engine and every changed value, so a sound can be bookmarked or shared.

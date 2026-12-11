@@ -4,9 +4,10 @@
 //! [`PARAMS`] table the web page builds its controls from, so the two can never disagree.
 
 use crate::param::{Kind, ParamSpec, Random};
+use crate::tuning::{self, NOTE_NAMES, SCALE_NAMES};
 
 macro_rules! define_params {
-    ($( $id:ident: $label:literal, $group:literal, [$min:expr, $max:expr], $default:expr, $step:expr, $scale:ident, $unit:literal,
+    ($( $id:ident: $label:literal, $group:literal, [$min:expr, $max:expr], $default:expr, $step:expr, $kind:expr, $unit:literal,
         random [$rmin:expr, $rmax:expr] neutral $neutral:expr, $help:literal; )*) => {
         /// Every synthesis parameter, in the units shown in the UI.
         #[derive(Clone, Debug, PartialEq)]
@@ -18,7 +19,7 @@ macro_rules! define_params {
         pub const PARAMS: &[ParamSpec] = &[
             $( ParamSpec {
                 id: stringify!($id), label: $label, group: $group, min: $min, max: $max,
-                default: $default, step: $step, kind: Kind::$scale, unit: $unit, help: $help,
+                default: $default, step: $step, kind: { use Kind::*; $kind }, unit: $unit, help: $help,
                 random: Random { min: $rmin, max: $rmax, neutral: $neutral, per: None, keep: false }, bands: &[],
             }, )*
         ];
@@ -96,8 +97,12 @@ define_params! {
         "A low cinematic boom under the impact.";
     swell: "Reverse swell", "Cinematic", [0.0, 1.0], 0.0, 0.0, Linear, "", random [0.2, 0.9] neutral 0.65,
         "A reversed shimmer that rises into the impact.";
-    tune: "Tuned", "Cinematic", [0.0, 1.0], 0.0, 0.0, Linear, "", random [0.3, 1.0] neutral 0.65,
-        "Pulls the resonances toward a pentatonic scale.";
+    tune: "Tuning amount", "Cinematic", [0.0, 1.0], 0.0, 0.0, Linear, "", random [0.3, 1.0] neutral 0.65,
+        "Pulls the resonances toward the nearest note of the chord or scale.";
+    chord: "Chord or scale", "Cinematic", [0.0, tuning::LAST_SCALE], tuning::MINOR_PENTATONIC, 1.0, Choice(SCALE_NAMES), "", random [0.0, tuning::LAST_SCALE] neutral 0.0,
+        "Notes the tuning amount pulls towards: a chord, a scale, or a scale from Java, Japan, Okinawa, the Arab world or India. Slendro, pelog and the maqams lie between the keys of a piano.";
+    root: "Root note", "Cinematic", [0.0, 11.0], tuning::A, 1.0, Choice(NOTE_NAMES), "", random [0.0, 11.0] neutral 0.0,
+        "Root of the chord or scale.";
     glide: "Glide", "Cinematic", [-24.0, 24.0], 0.0, 0.1, Linear, "st/s", random [-12.0, 12.0] neutral 0.75,
         "Bends every resonance up or down while it rings.";
     room: "Room size", "Space", [0.0, 1.0], 0.35, 0.0, Linear, "", random [0.05, 1.0] neutral 0.0,

@@ -68,7 +68,7 @@ const state = {
   presets: [],
   custom: [], // The user's presets, for every engine: { engine, name, saved, values: { id → value } }
   values: [], // Current values, in engine order.
-  ui: new Map(), // id → { spec, index, mark, input, output } or, for options, { spec, index, mark, radios }
+  ui: new Map(), // id → { spec, index, mark, input, output }; for options { spec, index, mark, radios or select }
   groupButtons: new Map(), // group → its Randomize button
   locked: new Set(), // Ids of the current engine's parameters that randomize leaves alone.
   preset: null, // The active preset, { name, custom }; null once anything is edited.
@@ -242,7 +242,11 @@ function toggleControl(spec, index) {
   return el('div', { class: 'param' }, el('label', { for: id }, spec.label, mark), input, help(spec));
 }
 
+/** Most options are a row of segments; a long list (chords and scales) is a drop-down. */
+const MAX_SEGMENTS = 12;
+
 function choiceControl(spec, index) {
+  if (spec.options.length > MAX_SEGMENTS) return selectControl(spec, index);
   const labelId = `l-${spec.id}`;
   const radios = spec.options.map((name, value) => {
     const radio = el('input', { type: 'radio', name: `p-${spec.id}`, value });
@@ -267,6 +271,23 @@ function choiceControl(spec, index) {
     ),
     help(spec),
   );
+}
+
+function selectControl(spec, index) {
+  const id = `p-${spec.id}`;
+  const select = el(
+    'select',
+    { id, class: 'choice', 'aria-describedby': `h-${spec.id}` },
+    ...spec.options.map((name, value) => el('option', { value }, name)),
+  );
+  const mark = lockMark();
+  state.ui.set(spec.id, { spec, index, mark, select });
+  select.addEventListener('change', () => {
+    setValue(index, Number(select.value));
+    edited();
+    requestRender({ play: els.autoplay.checked });
+  });
+  return el('div', { class: 'param' }, el('label', { for: id }, spec.label, mark), select, help(spec));
 }
 
 function seedControl(spec, index) {
@@ -380,8 +401,9 @@ const randomAmount = () => els.randomAmount.valueAsNumber / 100;
  * The seed can't be nudged a little (any new seed rearranges every shard), so it only
  * changes at 100%, or always with `newSeed`; "New variation" changes it on its own.
  *
- * A parameter tied to another (Neon's duration cap follows its speed) is randomized along
- * with it, after it. Locked parameters are left as they are.
+ * A parameter tied to another (Neon's duration cap and Fable's maximum length follow the
+ * speed) is randomized along with it, after it. Locked parameters are left as they are, and so
+ * are the ones randomize never changes (Fable's output level).
  *
  * `random(index)` gives the random numbers for parameter `index`: Math.random, or a seeded
  * generator so that the same variation can be made again.
@@ -809,25 +831,27 @@ const MAX_WINDOW = 8; // seconds
  * from the current sound itself, never from another impact, so however many there are they
  * stay around it. The first strikes at once, the others at random times within the window.
  *
- * Every random number comes from the mix seed, the impact and the parameter. So the same
+ * Every random number comes from the mix seed, the impact and the parameter's id. So the same
  * settings make the same mix, and a change only changes what it affects: moving a slider moves
- * every impact with it, and one impact more adds one without changing the others.
+ * every impact with it, one impact more adds one without changing the others, and a parameter
+ * added to an engine later leaves the draws of the others as they were.
  */
 function impacts() {
   const { count, window, mix } = state.multi;
   if (count <= 1) return [{ values: state.values.slice(), offset: 0 }];
   const amount = randomAmount();
   return Array.from({ length: count }, (_, i) => ({
-    values: vary(state.values, { amount, newSeed: true, random: (index) => seeded(mix, i, index) }) ?? state.values.slice(),
+    values: vary(state.values, { amount, newSeed: true, random: (index) => seeded(mix, i, state.specs[index].id) }) ?? state.values.slice(),
     offset: i === 0 ? 0 : Math.round(window * seeded(mix, i, -1)() * 1000) / 1000,
   }));
 }
 
-/** A random generator (mulberry32) seeded from whole numbers: the same keys, the same numbers. */
+/** A random generator (mulberry32) seeded from whole numbers and strings: the same keys, the
+ *  same numbers. */
 function seeded(...keys) {
   let a = 0x9e3779b9;
   for (const key of keys) {
-    a = Math.imul(a ^ key, 0x85ebca6b);
+    a = Math.imul(a ^ (typeof key === 'string' ? hashString(key) : key), 0x85ebca6b);
     a ^= a >>> 13;
     a = Math.imul(a, 0xc2b2ae35);
     a ^= a >>> 16;
@@ -838,6 +862,13 @@ function seeded(...keys) {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** FNV-1a: a whole number from a string. */
+function hashString(text) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return h;
 }
 
 /** The window slider is quadratic, so short windows (a flam of a few ms) are easy to set. */
@@ -898,7 +929,8 @@ function setValue(index, value, { fromSlider = false } = {}) {
     return;
   }
   if (spec.kind === 'choice') {
-    ui.radios.forEach((radio, i) => {
+    if (ui.select) ui.select.value = String(v);
+    else ui.radios.forEach((radio, i) => {
       radio.checked = i === v;
     });
     return;
