@@ -97,6 +97,8 @@ define_params! {
         "A low cinematic boom under the impact.";
     swell: "Reverse swell", "Cinematic", [0.0, 1.0], 0.0, 0.0, Linear, "", random [0.2, 0.9] neutral 0.65,
         "A reversed shimmer that rises into the impact.";
+    harmonic: "Harmonicity", "Cinematic", [0.0, 1.0], 0.0, 0.0, Linear, "", random [0.2, 1.0] neutral 0.65,
+        "Moves each shard's overtones from the irregular pattern of a glass plate towards a musical harmonic series.";
     tune: "Tuning amount", "Cinematic", [0.0, 1.0], 0.0, 0.0, Linear, "", random [0.3, 1.0] neutral 0.65,
         "Pulls the resonances toward the nearest note of the chord or scale.";
     chord: "Chord or scale", "Cinematic", [0.0, tuning::LAST_SCALE], tuning::MINOR_PENTATONIC, 1.0, Choice(SCALE_NAMES), "", random [0.0, tuning::LAST_SCALE] neutral 0.0,

@@ -209,15 +209,23 @@ impl Engine {
             click_hp: (1500.0 * (0.05 / size).sqrt() * self.pitch).clamp(80.0, 0.8 * self.nyquist),
             layer: Layer::Main,
         };
+        let mut ratios = [0.0; LANES];
+        let mut draws = [(0.0, 0.0); LANES];
         for lane in 0..LANES {
             let (u_ratio, u_weight, u_decay) = (rng.f32(), rng.f32(), rng.f32());
-            let ratio = if lane == 0 {
+            ratios[lane] = if lane == 0 {
                 1.0
             } else {
                 let plate = PLATE_RATIOS[lane] * (0.9 + 0.2 * u_ratio);
                 let spread = 1.3 * (span / 1.3).powf(u_ratio);
                 plate.powf(1.0 - spread_mix) * spread.powf(spread_mix)
             };
+            draws[lane] = (u_weight, u_decay);
+        }
+        if self.p.harmonic > 0.0 {
+            harmonize(&mut ratios, self.p.harmonic);
+        }
+        for (lane, (&ratio, &(u_weight, u_decay))) in ratios.iter().zip(&draws).enumerate() {
             let phys = f1 * ratio;
             let freq = self.rendered_freq(phys);
             fr.phys[lane] = phys;
@@ -657,6 +665,20 @@ fn fragment_sizes(p: &Params, seed: u64) -> Vec<f32> {
     sizes
 }
 
+/// Moves a shard's mode ratios towards a harmonic series by `amount` (0..1). Each mode goes
+/// to its nearest harmonic, but in order and never two to one harmonic, so a small shard's
+/// eight modes become harmonics 1 to 8 and a large shard's widely spread ones their nearest.
+fn harmonize(ratios: &mut [f32; LANES], amount: f32) {
+    let mut order: [usize; LANES] = std::array::from_fn(|i| i);
+    order.sort_by(|&a, &b| ratios[a].total_cmp(&ratios[b]));
+    let mut previous = 0.0f32;
+    for lane in order {
+        let harmonic = ratios[lane].round().max(previous + 1.0);
+        previous = harmonic;
+        ratios[lane] *= (harmonic / ratios[lane]).powf(amount);
+    }
+}
+
 /// Samples a resonator bank keeps ringing above `threshold` (all lanes run in lockstep).
 fn job_len(amps: &[f32; LANES], t60: &[f32; LANES], threshold: f32, sr: f32) -> usize {
     (0..LANES)
@@ -934,6 +956,20 @@ mod tests {
         fn clone_with_thickness(&self, thickness: f32) -> Engine {
             Engine { p: Params { thickness, ..self.p.clone() }, sr: self.sr, seed: self.seed, pitch: self.pitch, nyquist: self.nyquist }
         }
+    }
+
+    #[test]
+    fn harmonicity_gives_harmonic_ratios() {
+        let near = |a: [f32; LANES], b: [f32; LANES]| a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-4 * y);
+        let mut small = PLATE_RATIOS;
+        harmonize(&mut small, 1.0);
+        assert!(near(small, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]), "{small:?}");
+        let mut large = [1.0, 31.7, 5.2, 9.4, 58.6, 5.4, 17.1, 2.2];
+        harmonize(&mut large, 1.0);
+        assert!(near(large, [1.0, 32.0, 5.0, 9.0, 59.0, 6.0, 17.0, 2.0]), "{large:?}");
+        let mut half = PLATE_RATIOS;
+        harmonize(&mut half, 0.5);
+        assert!((half[1] - (1.46f32 * 2.0).sqrt()).abs() < 1e-5);
     }
 
     #[test]

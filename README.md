@@ -104,6 +104,8 @@ a switch, a set of named options, or the seed.
   other variations and strike times. The mix is turned down to the peak of its loudest impact.
   A long mix stops early when you change something, so the controls stay quick. The link then
   also holds the impacts, window, mix, amount and locks.
+- **Harmonicity** moves the overtones of every piece from the irregular pattern of a glass
+  plate towards a harmonic series, as in a string or a pipe, in every engine.
 - **Tuning amount**, **Chord or scale** and **Root note** pull the glass towards notes, in
   every engine. Besides chords and Western scales the list has slendro and pelog from Java,
   Japanese and Okinawan scales, Arabic maqams and Indian ragas; slendro, pelog and the maqams
